@@ -90,6 +90,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `…0200_functions_triggers.sql` | RLS helper functions (`private.*`, `SECURITY DEFINER`, `search_path=''`), triggers (profile จาก auth.users, updated_at, audit, server-side session deadline, answer revision), RPC `admin_update_user`, `check_rate_limit`, `write_audit_log`, `private.bootstrap_admin` |
 | `…0300_rls_policies.sql` | GRANT ระดับ column + RLS policies ทุกตาราง |
 | `…0400_reference_data.sql` | ภาษาโปรแกรม (Python 3 เปิด; C, C++, Java, Dart ปิดไว้) + system settings |
+| `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
 
