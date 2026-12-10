@@ -6,9 +6,10 @@
  * Re-running within 15 minutes trips the password-change rate limit
  * (5 per user) for 65000002: run `npm run seed:dev` and wait, or reset the DB.
  */
-const { chromium } = require('playwright');
+import { chromium } from 'playwright';
+import { tmpdir } from 'node:os';
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
-const shots = process.env.SHOTS_DIR || require('os').tmpdir();
+const shots = process.env.SHOTS_DIR || tmpdir();
 const results = [];
 const check = (name, ok, extra='') => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`); };
 
@@ -65,7 +66,6 @@ async function logout(page) {
   // teacher by staff id
   await login(page, 't001', 'DevPass1234');
   check('teacher (staff ID) lands on /teacher', page.url().endsWith('/teacher'), page.url());
-  const tbody = await page.textContent('main');
   const cells = await page.locator('tbody tr td').allTextContents();
   check('teacher sees CS101 with 4 enrolled', cells[0].includes('CS101') && cells[2].trim() === '4', JSON.stringify(cells));
   await page.screenshot({ path: `${shots}/03-teacher.png`, fullPage: true });

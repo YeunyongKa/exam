@@ -16,7 +16,7 @@
     "db:types": "supabase gen types typescript --local > src/types/database.ts",
     "create-admin": "node --env-file=.env.local --import tsx scripts/create-admin.ts",
     "seed:dev": "node --env-file=.env.local --import tsx scripts/seed-dev.ts",
-    "test:e2e": "node tests/e2e/smoke.cjs"
+    "test:e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
