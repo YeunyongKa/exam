@@ -3,8 +3,8 @@
 ระบบสอบเขียนโปรแกรมออนไลน์สำหรับนักศึกษาปริญญาตรี
 Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth) · Zod · Lucide
 
-> **สถานะ: Phase 1 เสร็จแล้ว** (project initialization, authentication, database, role management)
-> Phase 2–8 (course/exam management, Monaco editor, Judge0, auto-save/timer, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
+> **สถานะ: Phase 1–2 เสร็จแล้ว** (Phase 1: project initialization, authentication, database, role management · Phase 2: course and examination management)
+> Phase 3–8 (Monaco editor, Judge0, auto-save/timer, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
 
 ---
 
@@ -22,6 +22,22 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 | Security | Rate limiting ที่ใช้ได้บน serverless (เก็บใน Postgres), audit log (trigger + application events), security headers, Zod validation ทุก input, secret key ใช้เฉพาะ server (`server-only`) |
 | i18n | ภาษาไทย (default) / English สลับได้ทุกหน้า |
 | Tests | Unit 32 tests, RLS integration 44 tests (รันกับ Supabase จริงแบบ local), browser E2E 22 checks |
+
+## 1.1 สิ่งที่มีใน Phase 2 (Course and examination management)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| รายวิชา | อาจารย์และ admin สร้าง/แก้ไขรายวิชา (รหัส, ชื่อ, ปีการศึกษา, ภาคเรียน, เปิด/ปิดใช้งาน) อาจารย์ที่สร้างเป็นผู้รับผิดชอบหลักอัตโนมัติ, admin มอบหมาย/ถอดอาจารย์ (ผู้รับผิดชอบหลัก/ผู้สอน/ผู้ช่วยสอน) และลบรายวิชาที่ยังไม่มีการสอบ |
+| ลงทะเบียนนักศึกษา | วางรหัสนักศึกษาหลายคนพร้อมกัน (บัญชีที่มีอยู่แล้ว), ถอน/คืนสถานะ, ลบออก, ค้นหา |
+| นำเข้าจาก Excel | `/teacher/courses/[id]/import` (อาจารย์) และ `/admin/users/import` (admin, ไม่ผูกรายวิชา) อัปโหลด `.xlsx` หรือ `.csv` (UTF-8 หรือ Windows-874) → **ตรวจสอบก่อน** (แสดงทุกแถวว่าจะสร้างบัญชีใหม่ / เพิ่มเข้ารายวิชา / มีอยู่แล้ว / ผิดพลาด) → ยืนยัน หาแถวหัวตารางเอง, รองรับหัวคอลัมน์ไทย/อังกฤษ, คำนำหน้า + ชื่อ + นามสกุลแยกคอลัมน์ได้, รหัสที่ Excel เก็บเป็นตัวเลขไม่หาย ถ้าไม่มีคอลัมน์รหัสผ่าน ระบบสุ่มรหัสผ่านให้และให้ดาวน์โหลดเป็น `.xlsx` ครั้งเดียว (ไม่เก็บไว้) บัญชีที่มีอยู่แล้วไม่ถูกแก้ชื่อหรือรหัสผ่าน |
+| การสอบ | สร้าง/แก้ไข: ชื่อ, คำอธิบาย, คำชี้แจง, เวลาเริ่ม/สิ้นสุด (กรอกเป็นเวลาไทย เก็บเป็น UTC), เวลาทำต่อคน, ภาษาที่อนุญาต, การแสดงคะแนน, กฎการควบคุมการสอบ (ใช้งานจริงใน Phase 6) |
+| สถานะการสอบ | ฉบับร่าง → เผยแพร่ → ปิด → จัดเก็บ (ย้อนได้: ยกเลิกการเผยแพร่ถ้ายังไม่มีใครเริ่มสอบ, เปิดใหม่, นำกลับมา) การเผยแพร่ถูกตรวจใน database: ต้องมีโจทย์, ทุกโจทย์มี test case, มีภาษาที่อนุญาต, เวลาสิ้นสุดยังไม่ผ่าน |
+| โจทย์ | เพิ่ม/แก้/ลบ/เรียงลำดับ, คะแนนเต็ม, time limit, memory limit, วิธีคิดคะแนน (ตามสัดส่วน/ต้องผ่านทั้งหมด), วิธีเปรียบเทียบ output, โค้ดเริ่มต้นต่อภาษา |
+| Test case | public (นักศึกษาเห็น) / hidden (ใช้ตรวจเท่านั้น), น้ำหนัก, หมายเหตุสำหรับอาจารย์ |
+| ล็อกเนื้อหา | เมื่อมีนักศึกษาเริ่มสอบแล้ว โจทย์ test case และภาษาที่อนุญาตแก้ไม่ได้ (บังคับด้วย trigger ใน database) เพื่อให้ทุกคนถูกตรวจด้วยเกณฑ์เดียวกัน |
+| ทำสำเนาการสอบ | คัดลอกการตั้งค่า โจทย์ test case เป็นฉบับร่างใหม่ (ไม่คัดลอกคำตอบนักศึกษา) |
+| นักศึกษา | หน้า `/student/exams/[id]`: รายละเอียด เวลา ภาษา คำชี้แจง กฎการสอบ (โจทย์แสดงเมื่อถึงเวลาเริ่มเท่านั้น) |
+| Tests | Unit 59 tests, database 60 tests (RLS 44 + Phase 2 16), browser E2E: Phase 1 22 checks + Phase 2 34 checks |
 
 ## 2. ความต้องการของระบบ
 
@@ -64,6 +80,7 @@ npm run dev                 # http://localhost:3000
 4. Apply migrations — เลือกวิธีใดวิธีหนึ่ง:
    - **CLI (แนะนำ):** `npx supabase login` → `npx supabase link --project-ref <ref>` → `npx supabase db push`
    - **SQL Editor:** เปิดไฟล์ใน `supabase/migrations/` แล้วรัน **ตามลำดับชื่อไฟล์** ทีละไฟล์
+   - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000100_course_exam_management.sql` ไฟล์เดียว ไฟล์นี้ไม่แก้หรือลบข้อมูล และรันซ้ำได้
 5. **Project Settings → API Keys**: คัดลอก Project URL, Publishable key, Secret key ใส่ `.env.local` (หรือ Vercel env)
 6. **Data API settings**: ตรวจว่า exposed schemas เป็น `public` (และ `graphql_public`) เท่านั้น — **ห้ามเพิ่ม `private`**
 
@@ -90,6 +107,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `…0200_functions_triggers.sql` | RLS helper functions (`private.*`, `SECURITY DEFINER`, `search_path=''`), triggers (profile จาก auth.users, updated_at, audit, server-side session deadline, answer revision), RPC `admin_update_user`, `check_rate_limit`, `write_audit_log`, `private.bootstrap_admin` |
 | `…0300_rls_policies.sql` | GRANT ระดับ column + RLS policies ทุกตาราง |
 | `…0400_reference_data.sql` | ภาษาโปรแกรม (Python 3 เปิด; C, C++, Java, Dart ปิดไว้) + system settings |
+| `20261211000100_course_exam_management.sql` | **Phase 2**: policy รายวิชา (อาจารย์ที่ถูกถอดออกมองไม่เห็นอีก), trigger ตรวจสถานะ/ความพร้อมก่อนเผยแพร่, ล็อกโจทย์เมื่อมีคนเริ่มสอบ, RPC `reorder_exam_questions`, `duplicate_examination`, `examination_publish_problems`, `examination_is_locked` + grants (รวม `service_role`) |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -126,7 +144,8 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `npm run lint` · `npm run typecheck` | ESLint · TypeScript |
 | `npm test` | unit tests |
 | `npm run test:db` | RLS / grants integration tests (ต้อง `supabase start` ก่อน; ข้ามอัตโนมัติถ้าไม่ใช่ localhost) |
-| `npm run test:e2e` | browser smoke test (ต้องรัน app + seed ก่อน) |
+| `npm run test:e2e` | browser smoke test Phase 1 (ต้องรัน app + seed ก่อน) |
+| `npm run test:e2e:phase2` | browser test Phase 2: รายวิชา, นำเข้า Excel, การสอบ, โจทย์, test case (รันซ้ำได้) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |
@@ -161,10 +180,13 @@ scripts/                        # create-admin, seed-dev
 tests/unit, tests/db, tests/e2e
 ```
 
-## 9. ข้อจำกัดที่ทราบ (Phase 1)
+## 9. ข้อจำกัดที่ทราบ
 
-- ยังไม่มีหน้าสร้าง/แก้รายวิชาและการสอบ (Phase 2) — dashboard ของอาจารย์แสดงข้อมูลจริงจาก DB แต่ยังเป็นแบบอ่านอย่างเดียว
+- นักศึกษายังทำข้อสอบไม่ได้ (หน้า editor คือ Phase 3) และยังไม่มีการรันโค้ด/ตรวจคะแนน (Phase 4)
+- รายละเอียดโจทย์เก็บเป็นข้อความ (เขียน Markdown ได้) จะ render เป็น Markdown ในหน้าสอบ Phase 3
+- การตั้งค่า SEB keys ยังไม่มีหน้าจอ (Phase 6) แต่ติ๊ก "ต้องใช้ Safe Exam Browser" ได้แล้ว
+- นำเข้านักศึกษาได้ครั้งละไม่เกิน 1,000 คน / 2 MB; ไฟล์ `.xls` แบบเก่าต้องบันทึกเป็น `.xlsx` ก่อน
+- อาจารย์สร้างบัญชีนักศึกษาได้เฉพาะผ่านการนำเข้าเข้ารายวิชาของตน และแก้ชื่อ/รีเซ็ตรหัสผ่านนักศึกษาไม่ได้ (ให้ admin ทำที่ `/admin/users`)
 - ลืมรหัสผ่าน: ให้ admin reset ใน `/admin/users` (นักศึกษาส่วนใหญ่ไม่มี email จริง จึงไม่ทำ reset ทาง email)
-- อาจารย์ที่สร้างรายวิชาแล้วถูก admin ถอดออก ยังอ่านข้อมูลรายวิชานั้นได้ (แต่แก้ไขไม่ได้) เพราะ policy อนุญาตให้ผู้สร้างอ่าน — จะทบทวนใน Phase 2
 - Rate limit ตอน DB มีปัญหาจะ "fail open" (ไม่บล็อกนักศึกษาระหว่างสอบ) และ log error ไว้
 - ยังไม่ได้ทดสอบกับ Supabase Cloud จริง (ทดสอบกับ Supabase local stack ที่ใช้ image เดียวกัน)

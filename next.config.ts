@@ -15,6 +15,13 @@ const nextConfig: NextConfig = {
   // each request. Cache Components is left off on purpose.
   cacheComponents: false,
   poweredByHeader: false,
+  experimental: {
+    serverActions: {
+      // Test case inputs (up to 1 MB) and student list uploads (up to 2 MB).
+      // Vercel caps request bodies at 4.5 MB.
+      bodySizeLimit: "4mb",
+    },
+  },
   turbopack: {
     rules: {
       "*.css": {
