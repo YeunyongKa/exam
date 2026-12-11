@@ -1,0 +1,70 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { requireRole } from "@/lib/auth/dal";
+import { createClient } from "@/lib/supabase/server";
+import { getDictionary } from "@/lib/i18n/server";
+import { isUuid } from "@/lib/actions/helpers";
+import { loadWorkspaceExam } from "@/lib/exam/load-workspace";
+import { sessionClosesAt } from "@/lib/exam/workspace";
+import { ExamWorkspace, type SavedAnswer } from "@/components/exam/exam-workspace";
+
+export const metadata: Metadata = { title: "Examination" };
+
+export default async function TakeExamPage({ params }: PageProps<"/student/take/[examId]">) {
+  const user = await requireRole("student");
+  const { examId } = await params;
+  if (!isUuid(examId)) notFound();
+
+  const supabase = await createClient();
+  // The session is created only by start_examination_session (the Start
+  // button). Without one, go back to the examination page.
+  const { data: session } = await supabase
+    .from("examination_sessions")
+    .select("id, status, deadline_at")
+    .eq("examination_id", examId)
+    .eq("student_id", user.id)
+    .maybeSingle();
+  if (!session) redirect(`/student/exams/${examId}`);
+
+  const loaded = await loadWorkspaceExam(examId);
+  if (!loaded || loaded.questions.length === 0) notFound();
+  const { exam, languages, questions, serverNow } = loaded;
+
+  const { data: answerRows } = await supabase
+    .from("student_answers")
+    .select("question_id, language_key, source_code, revision, saved_at")
+    .eq("session_id", session.id);
+  const answers: Record<string, SavedAnswer> = {};
+  for (const a of answerRows ?? []) {
+    answers[a.question_id] = {
+      languageKey: a.language_key,
+      sourceCode: a.source_code,
+      revision: a.revision,
+      savedAt: a.saved_at,
+    };
+  }
+
+  const closesAt = sessionClosesAt(session.deadline_at, exam.endAt);
+  const running =
+    session.status === "in_progress" &&
+    exam.status === "published" &&
+    new Date(closesAt).getTime() > new Date(serverNow).getTime();
+
+  const { dict, locale } = await getDictionary();
+  return (
+    <ExamWorkspace
+      mode={running ? "exam" : "readonly"}
+      student={{ name: user.fullName, code: user.studentId }}
+      exam={{ title: exam.title, courseCode: exam.courseCode, courseName: exam.courseName }}
+      session={{ id: session.id, status: session.status, closesAt }}
+      serverNow={serverNow}
+      languages={languages}
+      questions={questions}
+      answers={answers}
+      exitHref={`/student/exams/${examId}`}
+      locale={locale}
+      labels={dict.examWorkspace}
+      errors={dict.errors}
+    />
+  );
+}
