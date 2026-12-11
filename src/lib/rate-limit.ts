@@ -27,5 +27,8 @@ export const LIMITS = {
   loginPerIp: { limit: 300, windowSeconds: 300 },
   loginPerIdentifier: { limit: 10, windowSeconds: 900 },
   adminWrites: { limit: 120, windowSeconds: 60 },
+  staffWrites: { limit: 240, windowSeconds: 60 },
+  // Each import may create hundreds of accounts.
+  studentImport: { limit: 20, windowSeconds: 600 },
   passwordChange: { limit: 5, windowSeconds: 900 },
 } as const;

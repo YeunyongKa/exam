@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GraduationCap, LayoutDashboard, LogOut, UserCog, Users } from "lucide-react";
+import { BookOpen, GraduationCap, LayoutDashboard, LogOut, UserCog, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/dal";
 import { ROLE_HOME } from "@/lib/auth/roles";
 import { getDictionary } from "@/lib/i18n/server";
@@ -13,7 +13,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   const nav = [
     { href: ROLE_HOME[user.role], label: dict.nav.dashboard, icon: LayoutDashboard },
-    ...(user.role === "admin" ? [{ href: "/admin/users", label: dict.nav.users, icon: Users }] : []),
+    ...(user.role === "admin"
+      ? [
+          { href: "/teacher", label: dict.nav.courses, icon: BookOpen },
+          { href: "/admin/users", label: dict.nav.users, icon: Users },
+        ]
+      : []),
     { href: "/account", label: dict.nav.account, icon: UserCog },
   ];
 

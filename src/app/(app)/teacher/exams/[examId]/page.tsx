@@ -1,0 +1,266 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowDown, ArrowLeft, ArrowUp, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { requireRole } from "@/lib/auth/dal";
+import { createClient } from "@/lib/supabase/server";
+import { getDictionary } from "@/lib/i18n/server";
+import { t } from "@/lib/i18n/dictionaries";
+import { formatDateTime } from "@/lib/format";
+import { APP_TIME_ZONE, isoToZonedInput } from "@/lib/datetime";
+import { isUuid } from "@/lib/actions/helpers";
+import { availableStatusActions } from "@/lib/validation/exams";
+import { changeExamStatus, deleteExam, deleteQuestion, moveQuestion } from "@/lib/actions/exams";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Alert } from "@/components/ui/alert";
+import { buttonClass } from "@/components/ui/button";
+import { ActionButton } from "@/components/forms";
+import { EXAM_STATUS_TONE } from "@/components/exam-status";
+import { ExamForm } from "../exam-form";
+import { DuplicateExamForm } from "./duplicate-form";
+
+export default async function ExamPage({ params }: PageProps<"/teacher/exams/[examId]">) {
+  await requireRole("teacher", "admin");
+  const { examId } = await params;
+  if (!isUuid(examId)) notFound();
+  const { dict, locale } = await getDictionary();
+  const supabase = await createClient();
+
+  const { data: exam } = await supabase
+    .from("examinations")
+    .select(
+      `*, course:courses (id, code, name),
+       examination_languages (language_key),
+       examination_questions (id, position, title, max_score, test_cases (is_hidden))`,
+    )
+    .eq("id", examId)
+    .maybeSingle();
+  if (!exam || !exam.course) notFound();
+
+  const [{ data: languages }, { data: problems }, { data: locked }] = await Promise.all([
+    supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
+    supabase.rpc("examination_publish_problems", { p_examination_id: examId }),
+    supabase.rpc("examination_is_locked", { p_examination_id: examId }),
+  ]);
+
+  const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
+  const totalScore = questions.reduce((s, q) => s + Number(q.max_score), 0);
+  const actions = availableStatusActions(exam.status);
+  const confirm = { prompt: dict.common.confirm, yes: dict.common.yes, cancel: dict.common.cancel };
+  const isLocked = locked === true;
+  const showProblems = (exam.status === "draft" || exam.status === "closed") && (problems?.length ?? 0) > 0;
+
+  return (
+    <div className="space-y-6">
+      <Link
+        href={`/teacher/courses/${exam.course.id}`}
+        className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        {exam.course.code} {exam.course.name}
+      </Link>
+
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
+            {exam.title}
+            <Badge tone={EXAM_STATUS_TONE[exam.status]}>{dict.dashboard.status[exam.status]}</Badge>
+            {isLocked ? (
+              <Badge tone="amber">
+                <Lock className="mr-1 size-3" aria-hidden />
+                {dict.exams.lockedShort}
+              </Badge>
+            ) : null}
+          </h1>
+          <p className="text-sm text-slate-600">
+            {t(dict.exams.window, {
+              start: formatDateTime(exam.start_at, locale),
+              end: formatDateTime(exam.end_at, locale),
+            })}{" "}
+            · {t(dict.exams.questionCount, { n: questions.length })} · {dict.exams.totalScore} {totalScore}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          {actions.map((a) => (
+            <ActionButton
+              key={a}
+              action={changeExamStatus}
+              fields={{ examId, action: a }}
+              label={dict.exams.actions[a]}
+              title={dict.exams.actionHints[a]}
+              variant={a === "publish" ? "primary" : "secondary"}
+              confirm={a === "publish" ? undefined : confirm}
+              errors={dict.errors}
+              details={dict.publishProblems}
+            />
+          ))}
+        </div>
+      </div>
+
+      {isLocked ? <Alert>{dict.exams.locked}</Alert> : null}
+      {showProblems ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-medium">{dict.exams.notReady}</p>
+          <ul className="list-disc pl-5">
+            {problems!.map((p) => (
+              <li key={p}>{(dict.publishProblems as Record<string, string>)[p] ?? p}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <Card>
+        <CardHeader
+          title={dict.questions.title}
+          action={
+            isLocked ? null : (
+              <Link href={`/teacher/exams/${examId}/questions/new`} className={buttonClass("primary", "!py-1.5")}>
+                <Plus className="size-4" aria-hidden />
+                {dict.questions.add}
+              </Link>
+            )
+          }
+        />
+        {questions.length > 0 ? (
+          <ol className="divide-y divide-slate-100">
+            {questions.map((q, i) => {
+              const hidden = q.test_cases.filter((c) => c.is_hidden).length;
+              return (
+                <li key={q.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                  <span className="w-6 text-right font-semibold tabular-nums text-slate-500">{i + 1}.</span>
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/teacher/exams/${examId}/questions/${q.id}`} className="font-medium hover:underline">
+                      {q.title}
+                    </Link>
+                    <p className="text-xs text-slate-500">
+                      {t(dict.questions.points, { n: Number(q.max_score) })} ·{" "}
+                      {q.test_cases.length === 0 ? (
+                        <span className="text-amber-700">{dict.questions.noTestCases}</span>
+                      ) : (
+                        t(dict.questions.testCases, { n: q.test_cases.length, hidden })
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Link
+                      href={`/teacher/exams/${examId}/questions/${q.id}`}
+                      className={buttonClass("ghost", "!px-2 !py-1")}
+                      aria-label={dict.questions.edit}
+                      title={dict.questions.edit}
+                    >
+                      <Pencil className="size-4" aria-hidden />
+                    </Link>
+                    {!isLocked ? (
+                      <>
+                        {i > 0 ? (
+                          <ActionButton
+                            action={moveQuestion}
+                            fields={{ examId, questionId: q.id, direction: "up" }}
+                            label=""
+                            icon={<ArrowUp className="size-4" aria-hidden />}
+                            title={dict.questions.moveUp}
+                            variant="ghost"
+                            size="sm"
+                            errors={dict.errors}
+                          />
+                        ) : null}
+                        {i < questions.length - 1 ? (
+                          <ActionButton
+                            action={moveQuestion}
+                            fields={{ examId, questionId: q.id, direction: "down" }}
+                            label=""
+                            icon={<ArrowDown className="size-4" aria-hidden />}
+                            title={dict.questions.moveDown}
+                            variant="ghost"
+                            size="sm"
+                            errors={dict.errors}
+                          />
+                        ) : null}
+                        <ActionButton
+                          action={deleteQuestion}
+                          fields={{ examId, questionId: q.id }}
+                          label=""
+                          icon={<Trash2 className="size-4" aria-hidden />}
+                          title={dict.questions.delete}
+                          variant="ghost"
+                          size="sm"
+                          confirm={confirm}
+                          errors={dict.errors}
+                        />
+                      </>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="px-5 py-6 text-sm text-slate-500">{dict.questions.none}</p>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader title={dict.exams.settings} />
+        <div className="p-5">
+          <ExamForm
+            exam={{
+              id: exam.id,
+              title: exam.title,
+              description: exam.description,
+              instructions: exam.instructions,
+              startAt: isoToZonedInput(exam.start_at),
+              endAt: isoToZonedInput(exam.end_at),
+              durationMinutes: exam.duration_minutes,
+              languages: exam.examination_languages.map((l) => l.language_key),
+              showScoresToStudents: exam.show_scores_to_students,
+              showFeedbackToStudents: exam.show_feedback_to_students,
+              requireFullscreen: exam.require_fullscreen,
+              maxTabSwitchWarnings: exam.max_tab_switch_warnings,
+              maxFullscreenExits: exam.max_fullscreen_exits,
+              allowCopyPaste: exam.allow_copy_paste,
+              allowRightClick: exam.allow_right_click,
+              allowLeavePage: exam.allow_leave_page,
+              showWarnings: exam.show_warnings,
+              requireSeb: exam.require_seb,
+            }}
+            defaults={{ startAt: "", endAt: "" }}
+            languages={languages ?? []}
+            locked={isLocked}
+            timeZone={APP_TIME_ZONE}
+            labels={dict.exams}
+            errors={dict.errors}
+          />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title={dict.exams.duplicate} />
+        <div className="p-5">
+          <DuplicateExamForm
+            examId={examId}
+            defaultTitle={`${exam.title} ${dict.exams.copySuffix}`.slice(0, 200)}
+            labels={dict.exams}
+            errors={dict.errors}
+          />
+        </div>
+      </Card>
+
+      {exam.status === "draft" ? (
+        <Card>
+          <CardHeader title={dict.exams.delete} />
+          <div className="space-y-3 p-5">
+            <p className="text-sm text-slate-600">{dict.exams.deleteHint}</p>
+            <ActionButton
+              action={deleteExam}
+              fields={{ examId }}
+              label={dict.exams.delete}
+              variant="danger"
+              confirm={confirm}
+              errors={dict.errors}
+            />
+          </div>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

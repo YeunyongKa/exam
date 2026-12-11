@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BookOpen, CalendarClock } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
@@ -41,7 +42,9 @@ export default async function StudentDashboard() {
                 <li key={exam.id} className="flex items-start gap-3 px-5 py-3">
                   <CalendarClock className="mt-0.5 size-5 text-brand-700" aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium">{exam.title}</p>
+                    <Link href={`/student/exams/${exam.id}`} className="font-medium text-brand-800 hover:underline">
+                      {exam.title}
+                    </Link>
                     <p className="text-sm text-slate-600">
                       {exam.course?.code} {exam.course?.name}
                     </p>

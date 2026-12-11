@@ -16,15 +16,18 @@
     "db:types": "supabase gen types typescript --local > src/types/database.ts",
     "create-admin": "node --env-file=.env.local --import tsx scripts/create-admin.ts",
     "seed:dev": "node --env-file=.env.local --import tsx scripts/seed-dev.ts",
-    "test:e2e": "node tests/e2e/smoke.mjs"
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "test:e2e:phase2": "node tests/e2e/phase2.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "read-excel-file": "^9.3.25",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },

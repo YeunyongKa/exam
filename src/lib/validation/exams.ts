@@ -1,0 +1,172 @@
+import { z } from "zod";
+import { zonedInputToIso } from "@/lib/datetime";
+
+const checkbox = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
+const optionalText = (max: number) =>
+  z
+    .string()
+    .max(max, "too_long")
+    .transform((v) => (v.trim() ? v : null));
+const dateTime = z
+  .string()
+  .min(1, "required")
+  .transform((v, ctx) => {
+    const iso = zonedInputToIso(v);
+    if (!iso) {
+      ctx.addIssue({ code: "custom", message: "invalid_datetime" });
+      return z.NEVER;
+    }
+    return iso;
+  });
+
+export const examSchema = z
+  .object({
+    title: z.string().trim().min(1, "required").max(200, "too_long"),
+    description: optionalText(10000),
+    instructions: optionalText(20000),
+    startAt: dateTime,
+    endAt: dateTime,
+    durationMinutes: z
+      .string()
+      .trim()
+      .transform((v) => (v === "" ? null : Number(v)))
+      .pipe(z.number().int("invalid_number").min(1, "invalid_duration").max(1440, "invalid_duration").nullable()),
+    languages: z.array(z.string().regex(/^[a-z0-9_+-]{1,32}$/)).max(20),
+    showScoresToStudents: checkbox,
+    showFeedbackToStudents: checkbox,
+    requireFullscreen: checkbox,
+    maxTabSwitchWarnings: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(100, "invalid_number"),
+    maxFullscreenExits: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(100, "invalid_number"),
+    allowCopyPaste: checkbox,
+    allowRightClick: checkbox,
+    allowLeavePage: checkbox,
+    showWarnings: checkbox,
+    requireSeb: checkbox,
+  })
+  .superRefine((v, ctx) => {
+    if (new Date(v.endAt) <= new Date(v.startAt)) {
+      ctx.addIssue({ code: "custom", path: ["endAt"], message: "end_before_start" });
+    }
+  });
+
+export type ExamInput = z.infer<typeof examSchema>;
+
+export function examFormValues(formData: FormData) {
+  const s = (k: string) => String(formData.get(k) ?? "");
+  return {
+    title: s("title"),
+    description: s("description"),
+    instructions: s("instructions"),
+    startAt: s("startAt"),
+    endAt: s("endAt"),
+    durationMinutes: s("durationMinutes"),
+    languages: formData.getAll("languages").map(String),
+    showScoresToStudents: formData.get("showScoresToStudents"),
+    showFeedbackToStudents: formData.get("showFeedbackToStudents"),
+    requireFullscreen: formData.get("requireFullscreen"),
+    maxTabSwitchWarnings: s("maxTabSwitchWarnings") || "3",
+    maxFullscreenExits: s("maxFullscreenExits") || "3",
+    allowCopyPaste: formData.get("allowCopyPaste"),
+    allowRightClick: formData.get("allowRightClick"),
+    allowLeavePage: formData.get("allowLeavePage"),
+    showWarnings: formData.get("showWarnings"),
+    requireSeb: formData.get("requireSeb"),
+  };
+}
+
+/** Maps validated input to examinations columns. */
+export function examColumns(v: ExamInput) {
+  return {
+    title: v.title,
+    description: v.description,
+    instructions: v.instructions,
+    start_at: v.startAt,
+    end_at: v.endAt,
+    duration_minutes: v.durationMinutes,
+    show_scores_to_students: v.showScoresToStudents,
+    show_feedback_to_students: v.showFeedbackToStudents,
+    require_fullscreen: v.requireFullscreen,
+    max_tab_switch_warnings: v.maxTabSwitchWarnings,
+    max_fullscreen_exits: v.maxFullscreenExits,
+    allow_copy_paste: v.allowCopyPaste,
+    allow_right_click: v.allowRightClick,
+    allow_leave_page: v.allowLeavePage,
+    show_warnings: v.showWarnings,
+    require_seb: v.requireSeb,
+  };
+}
+
+export const EXAM_STATUS_ACTIONS = {
+  publish: { from: ["draft", "closed"], to: "published" },
+  unpublish: { from: ["published"], to: "draft" },
+  close: { from: ["published"], to: "closed" },
+  archive: { from: ["draft", "closed"], to: "archived" },
+  restore: { from: ["archived"], to: "closed" },
+} as const;
+export type ExamStatusAction = keyof typeof EXAM_STATUS_ACTIONS;
+export type ExamStatus = "draft" | "published" | "closed" | "archived";
+
+/** Status actions offered for an examination in the given status. */
+export function availableStatusActions(status: ExamStatus): ExamStatusAction[] {
+  return (Object.keys(EXAM_STATUS_ACTIONS) as ExamStatusAction[]).filter((a) =>
+    (EXAM_STATUS_ACTIONS[a].from as readonly string[]).includes(status),
+  );
+}
+
+// Questions ---------------------------------------------------------------
+export const SCORING_MODES = ["partial", "all_or_nothing"] as const;
+export const COMPARISON_MODES = ["trim_trailing", "exact", "ignore_whitespace"] as const;
+
+export const questionSchema = z.object({
+  title: z.string().trim().min(1, "required").max(200, "too_long"),
+  description: z.string().max(50000, "too_long"),
+  maxScore: z.coerce.number("invalid_number").min(0, "invalid_number").max(999999, "invalid_number")
+    .refine((n) => Math.round(n * 100) === n * 100, "invalid_number"),
+  timeLimitMs: z.coerce.number().int("invalid_number").min(100, "invalid_time_limit").max(20000, "invalid_time_limit"),
+  memoryLimitMb: z.coerce.number().int("invalid_number").min(2, "invalid_memory_limit").max(1024, "invalid_memory_limit"),
+  scoringMode: z.enum(SCORING_MODES),
+  comparisonMode: z.enum(COMPARISON_MODES),
+  starterCode: z.record(z.string().regex(/^[a-z0-9_+-]{1,32}$/), z.string().max(20000, "too_long")),
+});
+export type QuestionInput = z.infer<typeof questionSchema>;
+
+export function questionFormValues(formData: FormData) {
+  const starterCode: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) {
+    if (key.startsWith("starter_") && typeof value === "string" && value.trim() !== "") {
+      starterCode[key.slice("starter_".length)] = value.replace(/\r\n/g, "\n");
+    }
+  }
+  return {
+    title: String(formData.get("title") ?? ""),
+    description: String(formData.get("description") ?? "").replace(/\r\n/g, "\n"),
+    maxScore: formData.get("maxScore"),
+    timeLimitMs: formData.get("timeLimitMs"),
+    memoryLimitMb: formData.get("memoryLimitMb"),
+    scoringMode: formData.get("scoringMode"),
+    comparisonMode: formData.get("comparisonMode"),
+    starterCode,
+  };
+}
+
+export const testCaseSchema = z.object({
+  input: z.string().max(1_000_000, "too_long"),
+  expectedOutput: z.string().max(1_000_000, "too_long"),
+  isHidden: checkbox,
+  weight: z.coerce.number("invalid_number").gt(0, "invalid_weight").max(1000, "invalid_weight")
+    .refine((n) => Math.round(n * 100) === n * 100, "invalid_number"),
+  note: optionalText(2000),
+});
+export type TestCaseInput = z.infer<typeof testCaseSchema>;
+
+export function testCaseFormValues(formData: FormData) {
+  // Browsers submit textarea line breaks as CRLF; programs print LF.
+  const text = (k: string) => String(formData.get(k) ?? "").replace(/\r\n/g, "\n");
+  return {
+    input: text("input"),
+    expectedOutput: text("expectedOutput"),
+    isHidden: formData.get("isHidden"),
+    weight: formData.get("weight") || "1",
+    note: text("note"),
+  };
+}
