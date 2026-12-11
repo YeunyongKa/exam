@@ -44,3 +44,6 @@ next-env.d.ts
 # supabase local
 supabase/.branches
 supabase/.temp
+
+# Monaco Editor build, copied from node_modules by scripts/copy-monaco.mjs
+/public/monaco/

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Info } from "lucide-react";
+import { ArrowLeft, FileCode2 } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -10,9 +10,12 @@ import { examPhase } from "@/lib/datetime";
 import { isUuid } from "@/lib/actions/helpers";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Markdown } from "@/components/markdown";
+import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
+import { StartExamForm } from "./start-exam-form";
 
 export default async function StudentExamPage({ params }: PageProps<"/student/exams/[examId]">) {
-  await requireRole("student");
+  const user = await requireRole("student");
   const { examId } = await params;
   if (!isUuid(examId)) notFound();
   const { dict, locale } = await getDictionary();
@@ -33,7 +36,22 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
     .maybeSingle();
   if (!exam) notFound();
 
+  const { data: session } = await supabase
+    .from("examination_sessions")
+    .select("id, status, started_at, deadline_at")
+    .eq("examination_id", examId)
+    .eq("student_id", user.id)
+    .maybeSingle();
+
   const phase = examPhase(exam);
+  const sessionRunning = session ? sessionIsRunning(session, exam) : false;
+  const ws = dict.examWorkspace;
+  const sessionLabel: Record<string, string> = {
+    in_progress: ws.sessionInProgress,
+    submitted: ws.sessionSubmitted,
+    auto_submitted: ws.sessionAutoSubmitted,
+    terminated: ws.sessionTerminated,
+  };
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
   const s = dict.studentExam;
 
@@ -58,7 +76,7 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
           <CardHeader title={s.instructions} />
           <div className="space-y-3 p-5 text-sm">
             {exam.description ? <p className="whitespace-pre-wrap text-slate-700">{exam.description}</p> : null}
-            <p className="whitespace-pre-wrap">{exam.instructions || s.noInstructions}</p>
+            {exam.instructions ? <Markdown>{exam.instructions}</Markdown> : <p>{s.noInstructions}</p>}
           </div>
         </Card>
         <Card>
@@ -98,6 +116,50 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
         </Card>
       </div>
 
+      {session || phase === "open" ? (
+        <Card>
+          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+            <div className="flex-1 space-y-1 text-sm">
+              {session ? (
+                <>
+                  <p>
+                    <span className="text-slate-500">{ws.status}: </span>
+                    <span className="font-medium" data-testid="session-status">
+                      {sessionRunning ? ws.sessionInProgress : session.status === "in_progress" ? ws.timeUp : sessionLabel[session.status]}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="text-slate-500">{s.startedAt}: </span>
+                    {formatDateTime(session.started_at, locale)}
+                  </p>
+                  <p>
+                    <span className="text-slate-500">{s.deadline}: </span>
+                    {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at), locale)}
+                  </p>
+                </>
+              ) : (
+                <p className="text-slate-700">{s.startNote}</p>
+              )}
+            </div>
+            <div className="sm:w-64">
+              {sessionRunning ? (
+                <StartExamForm examId={exam.id} label={s.continueExam} pendingLabel={s.starting} errors={dict.errors} />
+              ) : session ? (
+                <Link
+                  href={`/student/take/${exam.id}`}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  <FileCode2 className="size-4" aria-hidden />
+                  {s.viewAnswers}
+                </Link>
+              ) : (
+                <StartExamForm examId={exam.id} label={s.startExam} pendingLabel={s.starting} errors={dict.errors} />
+              )}
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader title={s.questions} />
         {questions.length > 0 ? (
@@ -115,10 +177,6 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
         )}
       </Card>
 
-      <p className="flex items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
-        <Info className="size-4" aria-hidden />
-        {s.takeExamSoon}
-      </p>
     </div>
   );
 }
