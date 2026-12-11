@@ -472,6 +472,9 @@ isOneToOne: false
 "duplicate_examination":
 { Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
                            },
+"examination_can_run":
+{ Args: { "p_language_key": string,"p_question_id": string,"p_session_id": string }; Returns: boolean
+                           },
 "examination_is_locked":
 { Args: { "p_examination_id": string }; Returns: boolean
                            },
@@ -481,12 +484,53 @@ isOneToOne: false
 "examination_server_time":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"examination_submission_summary":
+{ Args: { "p_session_id": string }; Returns: {
+              "graded_at": string,"language_key": string,"max_score": number,"passed_count": number,"public_results": Json,"question_id": string,"score": number,"scores_visible": boolean,"status": Database["public"]['Enums']["submission_status"],"submission_id": string,"submitted_at": string,"total_count": number
+            }[]
+                           },
+"record_submission_grading":
+{ Args: { "p_error"?: boolean,"p_results": Json,"p_submission_id": string }; Returns: {
+              "auto_score": number | null,
+"created_at": string,
+"failed_count": number,
+"final_score": number | null,
+"graded_at": string | null,
+"id": string,
+"is_final": boolean,
+"language_key": string,
+"manual_score": number | null,
+"max_score": number,
+"passed_count": number,
+"question_id": string,
+"review_note": string | null,
+"review_status": Database["public"]['Enums']["review_status"],
+"reviewed_at": string | null,
+"reviewed_by": string | null,
+"session_id": string,
+"source_code": string,
+"status": Database["public"]['Enums']["submission_status"],
+"submitted_at": string,
+"total_count": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "submissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "reorder_exam_questions":
 { Args: { "p_examination_id": string,"p_question_ids": (string)[] }; Returns: undefined
                            },
 "start_examination_session":
 { Args: { "p_examination_id": string }; Returns: {
               "deadline_at": string,"resumed": boolean,"session_id": string,"started_at": string,"status": Database["public"]['Enums']["session_status"]
+            }[]
+                           },
+"submit_answer":
+{ Args: { "p_language_key": string,"p_question_id": string,"p_session_id": string,"p_source_code": string }; Returns: {
+              "submission_id": string,"submitted_at": string
             }[]
                            },
 "write_audit_log":

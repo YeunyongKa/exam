@@ -3,8 +3,8 @@
 ระบบสอบเขียนโปรแกรมออนไลน์สำหรับนักศึกษาปริญญาตรี
 Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth) · Zod · Lucide
 
-> **สถานะ: Phase 1–3 เสร็จแล้ว** (Phase 1: project initialization, authentication, database, role management · Phase 2: course and examination management · Phase 3: student examination interface and Monaco Editor)
-> Phase 4–8 (Judge0, auto-save/timer/submission, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
+> **สถานะ: Phase 1–4 เสร็จแล้ว** (Phase 1: project initialization, authentication, database, role management · Phase 2: course and examination management · Phase 3: student examination interface and Monaco Editor · Phase 4: Judge0 integration and automatic grading)
+> Phase 5–8 (auto-save/timer/submission management, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
 
 ---
 
@@ -55,11 +55,29 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 
 ยังไม่มีใน Phase 3 (ตามแผน): ปุ่ม Run Code / Submit Answer และผลตรวจ (Phase 4–5), auto-save เป็นระยะ, ส่งอัตโนมัติเมื่อหมดเวลา และ heartbeat (Phase 5), โหมดเต็มจอ บันทึกพฤติกรรม และ Safe Exam Browser (Phase 6) — การสอบที่ติ๊ก "ต้องใช้ Safe Exam Browser" จะเริ่มสอบไม่ได้จนกว่า Phase 6 จะตรวจ SEB ฝั่ง server ได้จริง
 
+## 1.3 สิ่งที่มีใน Phase 4 (Judge0 integration and automatic grading)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| Run Code | ปุ่ม **Run Code** (หรือ Ctrl/⌘+Enter) รันโค้ดบน Judge0 กับ **test case ตัวอย่าง (public) เท่านั้น** หรือติ๊ก **รันด้วย input ของฉัน** เพื่อพิมพ์ stdin เอง แสดงผลราย test case: ผ่าน/ไม่ผ่าน, input, output ที่คาดหวัง, output ของนักศึกษา, stderr, เวลา และหน่วยความจำ ไม่บันทึกและไม่ให้คะแนน |
+| ขั้นตอนตามสเปก | เบราว์เซอร์ส่งโค้ดไป server (Server Action) → server ตรวจ session ใน database (`examination_can_run`: เป็น session ของตัวเอง ยังไม่หมดเวลา ภาษาได้รับอนุญาต) → ส่งให้ Judge0 → รับผล → ส่งกลับนักศึกษา **โค้ดนักศึกษาไม่เคยรันบน Vercel** และ Judge0 API key อยู่ฝั่ง server เท่านั้น |
+| Submit Answer | ปุ่ม **Submit Answer** (มีถามยืนยัน) → RPC `submit_answer` ตรวจ session และบันทึกโค้ดเป็นคำตอบล่าสุด → server ดึง test case **ทั้งหมดรวม hidden** ด้วย service role → รันบน Judge0 → เปรียบเทียบ output ตามวิธีที่อาจารย์ตั้ง (exact / ไม่สนช่องว่างท้ายบรรทัด / ไม่สนช่องว่าง) → `record_submission_grading` **คิดคะแนนใน database** แล้วบันทึกผลราย test case ส่งใหม่ได้จนหมดเวลา ครั้งล่าสุดเป็นครั้งที่ใช้ (`is_final`, unique index กันซ้ำ) ระหว่างที่ครั้งก่อนยังตรวจไม่เสร็จจะส่งซ้ำไม่ได้ |
+| ผลตรวจ | Accepted, Wrong Answer, Compilation Error (Python: SyntaxError/IndentationError/TabError), Runtime Error, Time Limit Exceeded, Memory Limit Exceeded และ "ระบบตรวจขัดข้อง" |
+| คะแนน | ตามสัดส่วน: คะแนนเต็ม × (น้ำหนัก test case ที่ผ่าน / น้ำหนักทั้งหมด) ปัดทศนิยม 2 ตำแหน่ง, หรือ ต้องผ่านทั้งหมด: ได้เต็มหรือ 0 คะแนนอัตโนมัติ (`auto_score`) เขียนได้เฉพาะ service role ผ่าน function ใน database เท่านั้น นักศึกษาและอาจารย์แก้ไม่ได้ ทุกการเปลี่ยนคะแนนถูก audit |
+| สิ่งที่นักศึกษาเห็น | สถานะการส่ง (เวลา, รอตรวจ/ตรวจแล้ว/ตรวจไม่สำเร็จ), ผลของ test case ตัวอย่าง, คะแนนและจำนวน test case ที่ผ่าน **เฉพาะเมื่ออาจารย์เปิด "แสดงคะแนนให้นักศึกษา"** (RPC `examination_submission_summary`) hidden test case (input, expected output, output) ไม่ถูกส่งถึงเบราว์เซอร์นักศึกษาในทุกกรณี (มี test ตรวจ response ทุกตัว) |
+| Judge0 ล่ม | Run Code แสดงข้อความชัดเจน, Submit เก็บคำตอบไว้ในสถานะ "ตรวจไม่สำเร็จ" นักศึกษากดส่งใหม่ได้ และอาจารย์กด **ตรวจใหม่** ได้ภายหลัง คำตอบไม่หาย |
+| อาจารย์ | หน้า **ผลการตรวจคำตอบ** (`/teacher/exams/[id]/submissions`): สถานะการเชื่อมต่อ Judge0, ตารางคะแนนรายข้อของทุกคน (คะแนน + ผ่านกี่ test case), ปุ่ม **ตรวจใหม่เฉพาะที่ตรวจไม่สำเร็จ** / **ตรวจใหม่ทั้งหมด** (ครั้งละ 25 รายการ) หน้ารายละเอียดแสดง source code และผลทุก test case รวม hidden (input, expected, output, stderr, เวลา, หน่วยความจำ) และปุ่มตรวจใหม่ |
+| Preview ของอาจารย์ | ในหน้าตัวอย่างมุมมองนักศึกษา อาจารย์ Run Code ได้ และมีปุ่ม **ตรวจทุก test case** (รวม hidden + คะแนนที่จะได้) เพื่อทดสอบโจทย์ก่อนเผยแพร่ ไม่บันทึกอะไร |
+| Rate limit | Run Code 20 ครั้ง/นาที, Submit 10 ครั้ง/นาที ต่อคน |
+| Tests | Unit 95 tests, database 103 tests (Phase 4 เพิ่ม 22 รวม test กับ Judge0 จริง: ถูก/ผิด/syntax error/runtime error/TLE/MLE), browser E2E Phase 4 39 checks (รวมกรณี Judge0 ล่มแล้วอาจารย์ตรวจใหม่) |
+
+ยังไม่มีใน Phase 4 (ตามแผน): ปุ่มส่งข้อสอบทั้งชุด, ส่งอัตโนมัติเมื่อหมดเวลา, auto-save เป็นระยะ และ heartbeat (Phase 5) — ตอนนี้คำตอบที่ **Submit** แล้วเท่านั้นที่มีคะแนน ข้อที่บันทึกไว้แต่ไม่ได้กด Submit ยังไม่ถูกตรวจ; ให้คะแนนเอง/manual review, dashboard ผลสอบเต็มรูปแบบ และ export Excel (Phase 7)
+
 ## 2. ความต้องการของระบบ
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
 - Supabase project (ฟรีได้) — หรือ Docker สำหรับรัน Supabase แบบ local
-- (Phase 4) Judge0 instance หรือ API key
+- Judge0 (Phase 4): self-host บนเครื่อง/VM ของมหาวิทยาลัย (แนะนำสำหรับสอบจริง) หรือ Judge0 CE บน RapidAPI (สำหรับทดลอง) — ดูหัวข้อ 4.1
 
 ## 3. ติดตั้งแบบ Local (แนะนำสำหรับพัฒนา)
 
@@ -97,7 +115,8 @@ npm run dev                 # http://localhost:3000
    - **CLI (แนะนำ):** `npx supabase login` → `npx supabase link --project-ref <ref>` → `npx supabase db push`
    - **SQL Editor:** เปิดไฟล์ใน `supabase/migrations/` แล้วรัน **ตามลำดับชื่อไฟล์** ทีละไฟล์
    - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่ม `20261211000100_course_exam_management.sql` แล้วตามด้วย `20261211000200_student_exam_session.sql`
-   - **อัปเกรดจาก Phase 2** (รัน migration 1–6 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000200_student_exam_session.sql` ไฟล์เดียว
+   - **อัปเกรดจาก Phase 2** (รัน migration 1–6 ไปแล้ว): รันเพิ่ม `20261211000200_student_exam_session.sql` แล้วตามด้วย `20261211000300_judge0_grading.sql`
+   - **อัปเกรดจาก Phase 3** (รัน migration 1–7 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000300_judge0_grading.sql` ไฟล์เดียว
    - ทุกไฟล์ migration ไม่แก้หรือลบข้อมูล และรันซ้ำได้
 5. **Project Settings → API Keys**: คัดลอก Project URL, Publishable key, Secret key ใส่ `.env.local` (หรือ Vercel env)
 6. **Data API settings**: ตรวจว่า exposed schemas เป็น `public` (และ `graphql_public`) เท่านั้น — **ห้ามเพิ่ม `private`**
@@ -117,6 +136,35 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 
 หลังจากนั้นให้ admin สร้างผู้ใช้คนอื่นจากหน้า `/admin/users`
 
+## 4.1 ตั้งค่า Judge0 (Phase 4)
+
+แอปต้องการ Judge0 ที่ server ของ Vercel เรียกถึงได้ทาง HTTPS ตั้งค่าด้วย environment variables (ฝั่ง server เท่านั้น ห้ามขึ้นต้นด้วย `NEXT_PUBLIC_`):
+
+| ตัวแปร | ค่า |
+|---|---|
+| `JUDGE0_URL` | URL ของ Judge0 เช่น `https://judge0.your-university.ac.th` หรือ `https://judge0-ce.p.rapidapi.com` |
+| `JUDGE0_API_KEY` | token ของ Judge0 (self-host: ค่า `AUTHN_TOKEN`, RapidAPI: API key) |
+| `JUDGE0_AUTH_HEADER` | (ไม่ต้องใส่ก็ได้) ชื่อ header ของ key: ค่าเริ่มต้น `X-Auth-Token`, ถ้า URL เป็น rapidapi.com ใช้ `X-RapidAPI-Key` ให้อัตโนมัติ |
+| `JUDGE0_MAX_CPU_SECONDS` / `JUDGE0_MAX_WALL_SECONDS` / `JUDGE0_MAX_MEMORY_KB` | (ไม่บังคับ) เพดานที่ Judge0 ยอมรับ ค่าเริ่มต้น 15 / 20 / 512000 ตามค่า default ของ Judge0 ถ้าอาจารย์ตั้ง limit สูงกว่านี้ ระบบจะลดให้เท่าเพดาน |
+| `JUDGE0_TIMEOUT_SECONDS` | (ไม่บังคับ) รอผลนานสุด ค่าเริ่มต้น 60 วินาที |
+
+**ทางเลือก A — Self-host (แนะนำสำหรับสอบจริง 30–50 คน)**
+1. เตรียม VM Linux (Ubuntu 22.04, 4 vCPU / 8 GB RAM ขึ้นไป) ที่ใช้ **cgroup v1** (Judge0 1.13.x ยังไม่รองรับ cgroup v2: แก้ `/etc/default/grub` ให้มี `GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"` แล้ว `sudo update-grub && sudo reboot`)
+2. ติดตั้ง Docker แล้วดาวน์โหลด `judge0-v1.13.1.zip` จาก <https://github.com/judge0/judge0/releases/tag/v1.13.1> แล้วแตกไฟล์ (ขั้นตอนเต็มอยู่ในหน้า release นั้น)
+3. แก้ `judge0.conf`: ตั้ง `REDIS_PASSWORD`, `POSTGRES_PASSWORD` และ **`AUTHN_TOKEN=<สุ่มยาวๆ>`** (ถ้าไม่ตั้ง ใครก็ใช้ Judge0 ของเราได้) ถ้าเครื่องแรงพอเพิ่ม `COUNT=` (จำนวน worker) ได้
+4. `docker compose up -d db redis` รอ 10 วินาที แล้ว `docker compose up -d`
+5. ตั้ง HTTPS หน้า Judge0 (เช่น Caddy / Nginx + Let's Encrypt) ให้ Vercel เรียกได้ เปิดเฉพาะพอร์ต 443
+6. ทดสอบ: `curl -H "X-Auth-Token: <token>" https://<judge0>/about` ต้องได้ `{"version":"1.13.1",...}`
+7. ใส่ `JUDGE0_URL` และ `JUDGE0_API_KEY` ใน Vercel แล้ว redeploy
+
+**ทางเลือก B — Judge0 CE บน RapidAPI (ทดลอง/สอบเล็ก)**
+1. สมัครที่ <https://rapidapi.com/judge0-official/api/judge0-ce> เลือกแผน (แผนฟรีจำกัดจำนวน request ต่อวันมาก ไม่พอสำหรับสอบจริง: 1 Run = 1 request ต่อ test case ตัวอย่าง, 1 Submit = 1 request ต่อ test case + การ poll ผล)
+2. ใส่ `JUDGE0_URL=https://judge0-ce.p.rapidapi.com` และ `JUDGE0_API_KEY=<X-RapidAPI-Key>`
+
+**ตรวจว่าใช้งานได้:** อาจารย์เปิดหน้าการสอบ → **ผลการตรวจคำตอบ** ด้านบนจะแสดง "Judge0: เชื่อมต่อได้ (เวอร์ชัน …)" แล้วลอง **ตัวอย่างมุมมองนักศึกษา** → **ตรวจทุก test case**
+
+Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของคุณใช้ id อื่น (ดู `GET /languages`) ให้แก้ `programming_languages.judge0_language_id` ใน SQL Editor
+
 ## 5. Database (supabase/migrations)
 
 | ไฟล์ | เนื้อหา |
@@ -127,6 +175,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `…0400_reference_data.sql` | ภาษาโปรแกรม (Python 3 เปิด; C, C++, Java, Dart ปิดไว้) + system settings |
 | `20261211000100_course_exam_management.sql` | **Phase 2**: policy รายวิชา (อาจารย์ที่ถูกถอดออกมองไม่เห็นอีก), trigger ตรวจสถานะ/ความพร้อมก่อนเผยแพร่, ล็อกโจทย์เมื่อมีคนเริ่มสอบ, RPC `reorder_exam_questions`, `duplicate_examination`, `examination_publish_problems`, `examination_is_locked` + grants (รวม `service_role`) |
 | `20261211000200_student_exam_session.sql` | **Phase 3**: RPC `start_examination_session` (เริ่ม/กลับมาทำต่อ, ตรวจสิทธิ์และเวลาใน database, บันทึก activity log), `examination_server_time` (นาฬิกา database สำหรับตัวนับเวลา) + grants (รวม `service_role`) |
+| `20261211000300_judge0_grading.sql` | **Phase 4**: RPC `examination_can_run` (ตรวจ session ก่อนรันโค้ด), `submit_answer` (สร้าง submission + บันทึกคำตอบ, กันส่งซ้อน), `record_submission_grading` (**service_role เท่านั้น**: บันทึกผลราย test case และคิดคะแนนใน database), `examination_submission_summary` (สิ่งที่นักศึกษาเห็น: ไม่มีคะแนนจนกว่าอาจารย์เปิด ไม่มี hidden test case) + grants (รวม `service_role`) |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -149,11 +198,13 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 
 1. Push โค้ดขึ้น GitHub แล้ว Import project ใน Vercel (Framework: Next.js, ไม่ต้องตั้ง build command เพิ่ม)
 2. Environment Variables (Production + Preview):
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SYNTHETIC_EMAIL_DOMAIN`, `NEXT_PUBLIC_APP_TIME_ZONE`
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SYNTHETIC_EMAIL_DOMAIN`, `NEXT_PUBLIC_APP_TIME_ZONE`, `JUDGE0_URL`, `JUDGE0_API_KEY` (หัวข้อ 4.1)
 3. Supabase → Authentication → URL Configuration: ตั้ง **Site URL** เป็น URL ของ Vercel
 4. Deploy แล้ว login ด้วย admin ที่สร้างไว้
 
-**ห้าม** ใส่ `SUPABASE_SECRET_KEY` ในตัวแปรที่ขึ้นต้นด้วย `NEXT_PUBLIC_`
+**ห้าม** ใส่ `SUPABASE_SECRET_KEY` หรือ `JUDGE0_API_KEY` ในตัวแปรที่ขึ้นต้นด้วย `NEXT_PUBLIC_`
+
+การตรวจคำตอบเกิดใน request ของ Server Action (หน้าทำข้อสอบตั้ง `maxDuration = 60` วินาที, หน้าตรวจใหม่ของอาจารย์ 300 วินาที) Vercel ที่เปิด Fluid compute (ค่าเริ่มต้น) รองรับทั้ง Hobby และ Pro
 
 ## 7. คำสั่งที่ใช้บ่อย
 
@@ -166,6 +217,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `npm run test:e2e` | browser smoke test Phase 1 (ต้องรัน app + seed ก่อน) |
 | `npm run test:e2e:phase2` | browser test Phase 2: รายวิชา, นำเข้า Excel, การสอบ, โจทย์, test case (รันซ้ำได้) |
 | `npm run test:e2e:phase3` | browser test Phase 3: เริ่มสอบ, Monaco, บันทึก/กลับมาทำต่อ, ตัวนับเวลา (รวมนาฬิกาเครื่องผิด), หมดเวลา, preview ของอาจารย์ (ต้องใช้ Supabase local + seed) |
+| `npm run test:e2e:phase4` | browser test Phase 4: Run Code, input เอง, syntax error, TLE, Submit + คะแนน, hidden test case ไม่หลุดถึงเบราว์เซอร์, หน้าอาจารย์, ตรวจใหม่ (ต้องมี Judge0 ใน `JUDGE0_URL`; ตั้ง `E2E_JUDGE0_CONTAINER=<ชื่อ container>` เพื่อทดสอบกรณี Judge0 ล่มด้วย) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |
@@ -195,7 +247,11 @@ src/
     i18n/                       # พจนานุกรม ไทย/อังกฤษ
   components/ui/                # Button, Field, Card, Badge, Alert
   components/exam/              # ExamWorkspace, CodeEditor (Monaco), Python completions + syntax underline
-  lib/exam/                     # pure helpers: timer, drafts, python-lint (unit-tested)
+  lib/exam/                     # pure helpers: timer, drafts, python-lint (unit-tested), judge types, submission summary
+  lib/judge0/                   # Judge0 client (batch + poll), grading pipeline, verdict/score rules (unit-tested)
+  lib/actions/judge.ts          # Server Actions: runCode, submitAnswer, regrade
+  components/exam/judge-panel   # ผลการรัน / สถานะการส่ง
+  app/(app)/teacher/exams/[id]/submissions  # ผลการตรวจคำตอบ + ตรวจใหม่ (Phase 4)
   types/database.ts             # generated จาก Supabase
 supabase/
   config.jsonc                  # ค่า Supabase local (ปิด signup, password ≥ 8)
@@ -206,8 +262,12 @@ tests/unit, tests/db, tests/e2e
 
 ## 9. ข้อจำกัดที่ทราบ
 
-- ยังไม่มีการรันโค้ด/ส่งคำตอบ/ตรวจคะแนน (Phase 4–5) นักศึกษาเขียนและบันทึกโค้ดได้แล้ว
-- การขีดเส้นใต้ข้อผิดพลาดใน editor เป็นการตรวจแบบง่ายในเบราว์เซอร์ (วงเล็บ, string, `:`, indentation) ไม่ใช่ Python interpreter จริง ข้อผิดพลาดจริงจะมาจาก Judge0 ใน Phase 4
+- คะแนนมาจากการกด **Submit Answer** เท่านั้น ข้อที่บันทึกไว้แต่ไม่ได้ Submit ยังไม่ถูกตรวจ จนกว่า Phase 5 (ส่งอัตโนมัติเมื่อหมดเวลา) — ควรบอกนักศึกษาให้กด Submit ทุกข้อ
+- การตรวจรอผลใน request เดียว (ปกติ 1–5 วินาที) ถ้า Judge0 ช้า/ล่ม submission จะอยู่ในสถานะ "ตรวจไม่สำเร็จ" ให้อาจารย์กด **ตรวจใหม่** ไม่มีการตรวจอัตโนมัติเบื้องหลัง
+- ความเร็วตอนนักศึกษาทั้งห้องกด Submit พร้อมกันขึ้นกับจำนวน worker ของ Judge0 (Phase 8 จะทดสอบโหลด 30–50 คน)
+- Memory Limit Exceeded: Judge0 ไม่มีสถานะแยก ระบบตัดสินจาก `MemoryError` หรือโปรแกรมถูก kill ที่ใช้หน่วยความจำ ≥ 95% ของ limit
+- ถ้าอาจารย์เปิด "แสดงคะแนนให้นักศึกษา" ระหว่างสอบ นักศึกษาจะเห็นคะแนนและจำนวน hidden test case ที่ผ่านทันทีหลัง Submit (อาจใช้ลองผิดลองถูกได้) ปกติควรเปิดหลังสอบ
+- การขีดเส้นใต้ข้อผิดพลาดใน editor เป็นการตรวจแบบง่ายในเบราว์เซอร์ ข้อผิดพลาดจริง (SyntaxError, traceback) ได้จาก Run Code
 - ยังไม่มี auto-save เป็นระยะและการส่งอัตโนมัติเมื่อหมดเวลา (Phase 5) ตอนนี้บันทึกเมื่อกดบันทึก เปลี่ยนข้อ ออกจาก editor สลับแท็บ และก่อนหมดเวลา ถ้าเน็ตหลุดตอนบันทึกจะแสดง "บันทึกไม่สำเร็จ" ให้กดบันทึกอีกครั้ง
 - การสอบที่ติ๊ก "ต้องใช้ Safe Exam Browser" ยังเริ่มสอบไม่ได้ (รอ Phase 6)
 - การตั้งค่า SEB keys ยังไม่มีหน้าจอ (Phase 6) แต่ติ๊ก "ต้องใช้ Safe Exam Browser" ได้แล้ว

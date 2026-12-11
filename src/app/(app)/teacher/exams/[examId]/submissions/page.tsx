@@ -1,0 +1,172 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, CheckCircle2, CircleAlert } from "lucide-react";
+import { requireRole } from "@/lib/auth/dal";
+import { createClient } from "@/lib/supabase/server";
+import { getDictionary } from "@/lib/i18n/server";
+import { t } from "@/lib/i18n/dictionaries";
+import { isUuid } from "@/lib/actions/helpers";
+import { judge0About } from "@/lib/judge0/client";
+import { Card } from "@/components/ui/card";
+import { RegradeExamButtons } from "./regrade-buttons";
+
+export const metadata = { title: "Grading results" };
+// "Regrade" runs on Judge0 inside the Server Action request.
+export const maxDuration = 300;
+
+async function judgeStatus(): Promise<{ ok: true; version: string } | { ok: false; error: string }> {
+  try {
+    const about = await judge0About();
+    return { ok: true, version: about.version ?? "?" };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Final submission of every student for each question (Phase 4). Row Level
+ * Security returns only examinations the teacher manages. The full results
+ * dashboard, manual review and Excel export come in Phase 7.
+ */
+export default async function SubmissionsPage({ params }: PageProps<"/teacher/exams/[examId]/submissions">) {
+  await requireRole("teacher", "admin");
+  const { examId } = await params;
+  if (!isUuid(examId)) notFound();
+  const { dict } = await getDictionary();
+  const L = dict.judge;
+  const supabase = await createClient();
+
+  const { data: exam } = await supabase
+    .from("examinations")
+    .select("id, title, examination_questions (id, position, title, max_score)")
+    .eq("id", examId)
+    .maybeSingle();
+  if (!exam) notFound();
+  const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
+  const maxTotal = questions.reduce((s, q) => s + Number(q.max_score), 0);
+
+  const [{ data: sessions }, judge] = await Promise.all([
+    supabase
+      .from("examination_sessions")
+      .select(
+        `id, status, student:profiles (full_name, student_id),
+         submissions (id, question_id, status, final_score, max_score, passed_count, total_count, is_final)`,
+      )
+      .eq("examination_id", examId)
+      .eq("submissions.is_final", true),
+    judgeStatus(),
+  ]);
+  const rows = [...(sessions ?? [])].sort((a, b) =>
+    (a.student?.student_id ?? "").localeCompare(b.student?.student_id ?? ""),
+  );
+  const ws = dict.examWorkspace;
+  const sessionLabel: Record<string, string> = {
+    in_progress: ws.sessionInProgress,
+    submitted: ws.sessionSubmitted,
+    auto_submitted: ws.sessionAutoSubmitted,
+    terminated: ws.sessionTerminated,
+  };
+
+  return (
+    <div className="space-y-6">
+      <Link href={`/teacher/exams/${examId}`} className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline">
+        <ArrowLeft className="size-4" aria-hidden />
+        {exam.title}
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">{L.submissionsTitle}</h1>
+          <p className="mt-1 flex items-center gap-1.5 text-sm" data-testid="judge-status">
+            <span className="text-slate-600">{L.judgeStatus}:</span>
+            {judge.ok ? (
+              <span className="inline-flex items-center gap-1 text-emerald-700">
+                <CheckCircle2 className="size-4" aria-hidden />
+                {t(L.judgeOk, { version: judge.version })}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-red-700" title={judge.error}>
+                <CircleAlert className="size-4" aria-hidden />
+                {L.judgeDown} ({judge.error})
+              </span>
+            )}
+          </p>
+        </div>
+        <RegradeExamButtons examId={examId} L={L} errors={dict.errors} />
+      </div>
+
+      <Card className="overflow-x-auto">
+        {rows.length === 0 ? (
+          <p className="p-5 text-sm text-slate-600">{L.noSessions}</p>
+        ) : (
+          <table className="min-w-full text-sm" data-testid="submissions-table">
+            <thead className="bg-slate-50 text-left text-xs text-slate-600">
+              <tr>
+                <th className="px-4 py-2 font-medium">{L.studentId}</th>
+                <th className="px-4 py-2 font-medium">{L.student}</th>
+                <th className="px-4 py-2 font-medium">{L.sessionStatus}</th>
+                {questions.map((q, i) => (
+                  <th key={q.id} className="px-4 py-2 text-center font-medium" title={q.title}>
+                    {t(ws.question, { n: i + 1 })}
+                    <span className="block font-normal text-slate-400">/{Number(q.max_score)}</span>
+                  </th>
+                ))}
+                <th className="px-4 py-2 text-right font-medium">
+                  {L.total}
+                  <span className="block font-normal text-slate-400">/{maxTotal}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((s) => {
+                const byQ = new Map(s.submissions.filter((x) => x.is_final).map((x) => [x.question_id, x]));
+                const total = [...byQ.values()].reduce((sum, x) => sum + Number(x.final_score ?? 0), 0);
+                return (
+                  <tr key={s.id} data-testid="submission-row">
+                    <td className="px-4 py-2 font-mono">{s.student?.student_id ?? "–"}</td>
+                    <td className="px-4 py-2">{s.student?.full_name ?? "–"}</td>
+                    <td className="px-4 py-2 text-slate-600">{sessionLabel[s.status] ?? s.status}</td>
+                    {questions.map((q) => {
+                      const sub = byQ.get(q.id);
+                      if (!sub) return <td key={q.id} className="px-4 py-2 text-center text-slate-400">–</td>;
+                      return (
+                        <td key={q.id} className="px-4 py-2 text-center">
+                          <Link
+                            href={`/teacher/exams/${examId}/submissions/${sub.id}`}
+                            className={`inline-block rounded px-1.5 py-0.5 hover:underline ${
+                              sub.status === "error"
+                                ? "bg-red-50 text-red-800"
+                                : sub.status === "graded"
+                                  ? "text-slate-900"
+                                  : "bg-slate-100 text-slate-600"
+                            }`}
+                            data-testid="submission-cell"
+                          >
+                            {sub.status === "graded" ? (
+                              <>
+                                <span className="font-semibold tabular-nums">{Number(sub.final_score ?? 0)}</span>
+                                <span className="ml-1 text-xs text-slate-500">
+                                  ({sub.passed_count}/{sub.total_count})
+                                </span>
+                              </>
+                            ) : sub.status === "error" ? (
+                              L.statusError.split(" (")[0]
+                            ) : sub.status === "grading" ? (
+                              L.statusGrading
+                            ) : (
+                              L.statusPending
+                            )}
+                          </Link>
+                        </td>
+                      );
+                    })}
+                    <td className="px-4 py-2 text-right font-semibold tabular-nums">{total}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
