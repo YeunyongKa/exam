@@ -469,6 +469,18 @@ isOneToOne: false
 "check_rate_limit":
 { Args: { "p_key": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
                            },
+"duplicate_examination":
+{ Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
+                           },
+"examination_is_locked":
+{ Args: { "p_examination_id": string }; Returns: boolean
+                           },
+"examination_publish_problems":
+{ Args: { "p_examination_id": string }; Returns: (string)[]
+                           },
+"reorder_exam_questions":
+{ Args: { "p_examination_id": string,"p_question_ids": (string)[] }; Returns: undefined
+                           },
 "write_audit_log":
 { Args: { "p_action": string,"p_actor_id": string,"p_details"?: Json,"p_ip_address"?: string,"p_record_id"?: string,"p_table_name"?: string,"p_user_agent"?: string }; Returns: undefined
                            }

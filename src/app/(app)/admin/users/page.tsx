@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { FileSpreadsheet, Search } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -61,7 +61,13 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">{dict.users.title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">{dict.users.title}</h1>
+        <Link href="/admin/users/import" className={buttonClass("secondary")}>
+          <FileSpreadsheet className="size-4" aria-hidden />
+          {dict.importStudents.titleAdmin}
+        </Link>
+      </div>
 
       <Card>
         <CardHeader title={dict.users.create} />

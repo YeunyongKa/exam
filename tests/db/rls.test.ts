@@ -192,13 +192,15 @@ describe.skipIf(!hasDb())("database security (RLS + grants)", () => {
   // ------------------------------------------------------------------ courses
   describe("courses and enrolments", () => {
     it("a teacher creates a course and becomes its owner", async () => {
-      const { data, error } = await teacher
+      // The app creates courses with a client-generated id and no RETURNING:
+      // the owner row is added by an AFTER trigger, after RETURNING is checked.
+      courseId = crypto.randomUUID();
+      const { error } = await teacher
         .from("courses")
-        .insert({ code: `X${run}`, name: "RLS Test", academic_year: 2569, semester: 1, created_by: ids.teacher })
-        .select("id")
-        .single();
+        .insert({ id: courseId, code: `X${run}`, name: "RLS Test", academic_year: 2569, semester: 1, created_by: ids.teacher });
       expect(error).toBeNull();
-      courseId = data!.id;
+      const { data } = await teacher.from("courses").select("id").eq("id", courseId);
+      expect(data).toHaveLength(1);
       const { data: ct } = await svc.from("course_teachers").select("teacher_id, role").eq("course_id", courseId);
       expect(ct).toEqual([{ teacher_id: ids.teacher, role: "owner" }]);
     });
