@@ -478,8 +478,16 @@ isOneToOne: false
 "examination_publish_problems":
 { Args: { "p_examination_id": string }; Returns: (string)[]
                            },
+"examination_server_time":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "reorder_exam_questions":
 { Args: { "p_examination_id": string,"p_question_ids": (string)[] }; Returns: undefined
+                           },
+"start_examination_session":
+{ Args: { "p_examination_id": string }; Returns: {
+              "deadline_at": string,"resumed": boolean,"session_id": string,"started_at": string,"status": Database["public"]['Enums']["session_status"]
+            }[]
                            },
 "write_audit_log":
 { Args: { "p_action": string,"p_actor_id": string,"p_details"?: Json,"p_ip_address"?: string,"p_record_id"?: string,"p_table_name"?: string,"p_user_agent"?: string }; Returns: undefined

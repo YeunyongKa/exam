@@ -1,0 +1,72 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import type { LanguageOption } from "@/lib/exam/workspace";
+import type { WorkspaceQuestion } from "@/components/exam/exam-workspace";
+
+/**
+ * Loads an examination for the workspace through the caller's own Supabase
+ * client, so Row Level Security decides what is returned: students get
+ * questions only after the start time and public test cases only. Hidden
+ * test cases are also filtered here, so a teacher preview never shows them.
+ */
+export async function loadWorkspaceExam(examId: string) {
+  const supabase = await createClient();
+  const { data: exam, error } = await supabase
+    .from("examinations")
+    .select(
+      `id, title, status, start_at, end_at,
+       course:courses (code, name),
+       examination_languages (
+         language:programming_languages (key, name, monaco_language, default_template, sort_order)
+       ),
+       examination_questions (
+         id, position, title, description, max_score, time_limit_ms, memory_limit_kb, starter_code,
+         test_cases (position, input, expected_output, is_hidden)
+       )`,
+    )
+    .eq("id", examId)
+    .maybeSingle();
+  if (error) console.error("[loadWorkspaceExam]", error.message);
+  if (!exam) return null;
+
+  const languages: LanguageOption[] = exam.examination_languages
+    .map((l) => l.language)
+    .filter((l): l is NonNullable<typeof l> => Boolean(l))
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((l) => ({ key: l.key, name: l.name, monaco: l.monaco_language, template: l.default_template }));
+
+  const questions: WorkspaceQuestion[] = [...exam.examination_questions]
+    .sort((a, b) => a.position - b.position)
+    .map((q) => ({
+      id: q.id,
+      position: q.position,
+      title: q.title,
+      description: q.description,
+      maxScore: Number(q.max_score),
+      timeLimitMs: q.time_limit_ms,
+      memoryLimitKb: q.memory_limit_kb,
+      starterCode: q.starter_code,
+      examples: [...q.test_cases]
+        .filter((tc) => !tc.is_hidden)
+        .sort((a, b) => a.position - b.position)
+        .map((tc) => ({ input: tc.input, output: tc.expected_output })),
+    }));
+
+  const { data: serverNow } = await supabase.rpc("examination_server_time");
+
+  return {
+    exam: {
+      id: exam.id,
+      title: exam.title,
+      status: exam.status,
+      startAt: exam.start_at,
+      endAt: exam.end_at,
+      courseCode: exam.course?.code ?? "",
+      courseName: exam.course?.name ?? "",
+    },
+    languages,
+    questions,
+    // Fall back to this server's clock if the RPC is unavailable.
+    serverNow: typeof serverNow === "string" ? serverNow : new Date().toISOString(),
+  };
+}

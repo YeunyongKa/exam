@@ -3,8 +3,8 @@
 ระบบสอบเขียนโปรแกรมออนไลน์สำหรับนักศึกษาปริญญาตรี
 Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth) · Zod · Lucide
 
-> **สถานะ: Phase 1–2 เสร็จแล้ว** (Phase 1: project initialization, authentication, database, role management · Phase 2: course and examination management)
-> Phase 3–8 (Monaco editor, Judge0, auto-save/timer, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
+> **สถานะ: Phase 1–3 เสร็จแล้ว** (Phase 1: project initialization, authentication, database, role management · Phase 2: course and examination management · Phase 3: student examination interface and Monaco Editor)
+> Phase 4–8 (Judge0, auto-save/timer/submission, anti-cheating/SEB, reports, load testing) ยังไม่ได้ทำ แต่ database schema รองรับไว้ครบแล้ว
 
 ---
 
@@ -38,6 +38,22 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 | ทำสำเนาการสอบ | คัดลอกการตั้งค่า โจทย์ test case เป็นฉบับร่างใหม่ (ไม่คัดลอกคำตอบนักศึกษา) |
 | นักศึกษา | หน้า `/student/exams/[id]`: รายละเอียด เวลา ภาษา คำชี้แจง กฎการสอบ (โจทย์แสดงเมื่อถึงเวลาเริ่มเท่านั้น) |
 | Tests | Unit 59 tests, database 60 tests (RLS 44 + Phase 2 16), browser E2E: Phase 1 22 checks + Phase 2 34 checks |
+
+## 1.2 สิ่งที่มีใน Phase 3 (Student examination interface and Monaco Editor)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| เริ่มสอบ | หน้า `/student/exams/[id]` มีปุ่ม **เริ่มทำข้อสอบ** เมื่อถึงเวลาสอบ session ถูกสร้างใน database ผ่าน RPC `start_examination_session` เท่านั้น (ตรวจการลงทะเบียน สถานะ และเวลาด้วยนาฬิกา database) deadline = min(เวลาสิ้นสุด, เวลาเริ่ม + เวลาทำต่อคน) กดซ้ำหรือเปิดสองแท็บก็ได้ session เดียว และ deadline ไม่ถูกขยาย บันทึก `session_start` / `session_resume` ลง `exam_activity_logs` และเก็บ IP / user agent |
+| หน้าทำข้อสอบ | `/student/take/[id]` เต็มจอ ไม่มีเมนูรบกวน: ข้อมูลนักศึกษา, รายวิชา + ชื่อการสอบ, ตัวนับเวลาถอยหลัง, ปุ่มเลือกข้อ (มีจุดบอกว่าข้อไหนบันทึกแล้ว/ยังมีส่วนที่ยังไม่บันทึก), โจทย์ (Markdown: ตาราง, code block; HTML ดิบไม่ถูก render), คะแนนเต็ม, time/memory limit, ตัวอย่างจาก public test case เท่านั้น |
+| Monaco Editor | โหลดจาก server ของแอปเอง (`public/monaco`, คัดลอกจาก `node_modules` ตอน `npm install`) ไม่พึ่ง CDN, syntax highlighting, เลขบรรทัด, auto-indent, วงเล็บคู่สี, auto-completion (keyword, built-in และ snippet Python เช่น `for`, `def`, `readints`), ขีดเส้นใต้ข้อผิดพลาดที่ชัดเจน (วงเล็บไม่ครบ, string ไม่ปิด, ลืม `:`, ผสม tab/space), ธีมสว่าง/มืด, ขนาดตัวอักษร, shortcut ของ Monaco + Ctrl/⌘+S บันทึก, ปุ่มกลับไปใช้โค้ดเริ่มต้น (undo ได้) |
+| เลือกภาษา | แสดงเฉพาะภาษาที่การสอบอนุญาต (ตอนนี้ Python 3) โค้ดแต่ละภาษาแยกกัน และระบบบันทึกภาษาที่เลือก |
+| บันทึกคำตอบ | กดบันทึก / Ctrl+S, เปลี่ยนข้อ, ออกจาก editor, สลับแท็บ/ย่อหน้าต่าง, ก่อนหมดเวลา 5 วินาที และเตือนก่อนปิดหน้าถ้ายังมีส่วนที่ไม่ได้บันทึก แสดงสถานะ กำลังบันทึก / บันทึกแล้ว (เวลา) / ยังไม่ได้บันทึก / บันทึกไม่สำเร็จ RLS รับเฉพาะ session ของตัวเอง ก่อน deadline และภาษาที่อนุญาต เปิดหน้าใหม่ได้โค้ดล่าสุดคืน |
+| ตัวนับเวลา | ใช้นาฬิกา database (`examination_server_time`) ชดเชยนาฬิกาเครื่องนักศึกษาที่ผิด เปลี่ยนสีเมื่อเหลือ 10 และ 2 นาที เมื่อหมดเวลา editor กลายเป็นอ่านอย่างเดียวและ database ไม่รับการบันทึกอีก |
+| หลังหมดเวลา | หน้าการสอบแสดงสถานะและปุ่ม **ดูคำตอบที่บันทึกไว้** (อ่านอย่างเดียว) |
+| อาจารย์ | ปุ่ม **ตัวอย่างมุมมองนักศึกษา** ในหน้าการสอบ (`/teacher/preview/[id]`) เห็นหน้าจอเหมือนนักศึกษา ไม่แสดง hidden test case ไม่บันทึก ไม่นับเวลา |
+| Tests | Unit 76 tests, database 81 tests (Phase 3 เพิ่ม 21), browser E2E Phase 3 43 checks |
+
+ยังไม่มีใน Phase 3 (ตามแผน): ปุ่ม Run Code / Submit Answer และผลตรวจ (Phase 4–5), auto-save เป็นระยะ, ส่งอัตโนมัติเมื่อหมดเวลา และ heartbeat (Phase 5), โหมดเต็มจอ บันทึกพฤติกรรม และ Safe Exam Browser (Phase 6) — การสอบที่ติ๊ก "ต้องใช้ Safe Exam Browser" จะเริ่มสอบไม่ได้จนกว่า Phase 6 จะตรวจ SEB ฝั่ง server ได้จริง
 
 ## 2. ความต้องการของระบบ
 
@@ -80,7 +96,9 @@ npm run dev                 # http://localhost:3000
 4. Apply migrations — เลือกวิธีใดวิธีหนึ่ง:
    - **CLI (แนะนำ):** `npx supabase login` → `npx supabase link --project-ref <ref>` → `npx supabase db push`
    - **SQL Editor:** เปิดไฟล์ใน `supabase/migrations/` แล้วรัน **ตามลำดับชื่อไฟล์** ทีละไฟล์
-   - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000100_course_exam_management.sql` ไฟล์เดียว ไฟล์นี้ไม่แก้หรือลบข้อมูล และรันซ้ำได้
+   - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่ม `20261211000100_course_exam_management.sql` แล้วตามด้วย `20261211000200_student_exam_session.sql`
+   - **อัปเกรดจาก Phase 2** (รัน migration 1–6 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000200_student_exam_session.sql` ไฟล์เดียว
+   - ทุกไฟล์ migration ไม่แก้หรือลบข้อมูล และรันซ้ำได้
 5. **Project Settings → API Keys**: คัดลอก Project URL, Publishable key, Secret key ใส่ `.env.local` (หรือ Vercel env)
 6. **Data API settings**: ตรวจว่า exposed schemas เป็น `public` (และ `graphql_public`) เท่านั้น — **ห้ามเพิ่ม `private`**
 
@@ -108,6 +126,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `…0300_rls_policies.sql` | GRANT ระดับ column + RLS policies ทุกตาราง |
 | `…0400_reference_data.sql` | ภาษาโปรแกรม (Python 3 เปิด; C, C++, Java, Dart ปิดไว้) + system settings |
 | `20261211000100_course_exam_management.sql` | **Phase 2**: policy รายวิชา (อาจารย์ที่ถูกถอดออกมองไม่เห็นอีก), trigger ตรวจสถานะ/ความพร้อมก่อนเผยแพร่, ล็อกโจทย์เมื่อมีคนเริ่มสอบ, RPC `reorder_exam_questions`, `duplicate_examination`, `examination_publish_problems`, `examination_is_locked` + grants (รวม `service_role`) |
+| `20261211000200_student_exam_session.sql` | **Phase 3**: RPC `start_examination_session` (เริ่ม/กลับมาทำต่อ, ตรวจสิทธิ์และเวลาใน database, บันทึก activity log), `examination_server_time` (นาฬิกา database สำหรับตัวนับเวลา) + grants (รวม `service_role`) |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -146,6 +165,7 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `npm run test:db` | RLS / grants integration tests (ต้อง `supabase start` ก่อน; ข้ามอัตโนมัติถ้าไม่ใช่ localhost) |
 | `npm run test:e2e` | browser smoke test Phase 1 (ต้องรัน app + seed ก่อน) |
 | `npm run test:e2e:phase2` | browser test Phase 2: รายวิชา, นำเข้า Excel, การสอบ, โจทย์, test case (รันซ้ำได้) |
+| `npm run test:e2e:phase3` | browser test Phase 3: เริ่มสอบ, Monaco, บันทึก/กลับมาทำต่อ, ตัวนับเวลา (รวมนาฬิกาเครื่องผิด), หมดเวลา, preview ของอาจารย์ (ต้องใช้ Supabase local + seed) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |
@@ -162,6 +182,8 @@ src/
     (app)/student|teacher|admin # dashboards (ข้อมูลจริงผ่าน RLS)
     (app)/admin/users/          # จัดการผู้ใช้
     (app)/account/              # โปรไฟล์ + เปลี่ยนรหัสผ่าน
+    (exam)/student/take/[id]    # หน้าทำข้อสอบเต็มจอ (Phase 3)
+    (exam)/teacher/preview/[id] # ตัวอย่างมุมมองนักศึกษาสำหรับอาจารย์
   lib/
     auth/dal.ts                 # getCurrentUser / requireRole / authorize (แหล่งความจริงเรื่องสิทธิ์)
     auth/roles.ts               # กฎ role → path, safe redirect (pure, unit-tested)
@@ -172,6 +194,8 @@ src/
     rate-limit.ts, audit.ts     # rate limit + audit log ผ่าน Postgres
     i18n/                       # พจนานุกรม ไทย/อังกฤษ
   components/ui/                # Button, Field, Card, Badge, Alert
+  components/exam/              # ExamWorkspace, CodeEditor (Monaco), Python completions + syntax underline
+  lib/exam/                     # pure helpers: timer, drafts, python-lint (unit-tested)
   types/database.ts             # generated จาก Supabase
 supabase/
   config.jsonc                  # ค่า Supabase local (ปิด signup, password ≥ 8)
@@ -182,8 +206,10 @@ tests/unit, tests/db, tests/e2e
 
 ## 9. ข้อจำกัดที่ทราบ
 
-- นักศึกษายังทำข้อสอบไม่ได้ (หน้า editor คือ Phase 3) และยังไม่มีการรันโค้ด/ตรวจคะแนน (Phase 4)
-- รายละเอียดโจทย์เก็บเป็นข้อความ (เขียน Markdown ได้) จะ render เป็น Markdown ในหน้าสอบ Phase 3
+- ยังไม่มีการรันโค้ด/ส่งคำตอบ/ตรวจคะแนน (Phase 4–5) นักศึกษาเขียนและบันทึกโค้ดได้แล้ว
+- การขีดเส้นใต้ข้อผิดพลาดใน editor เป็นการตรวจแบบง่ายในเบราว์เซอร์ (วงเล็บ, string, `:`, indentation) ไม่ใช่ Python interpreter จริง ข้อผิดพลาดจริงจะมาจาก Judge0 ใน Phase 4
+- ยังไม่มี auto-save เป็นระยะและการส่งอัตโนมัติเมื่อหมดเวลา (Phase 5) ตอนนี้บันทึกเมื่อกดบันทึก เปลี่ยนข้อ ออกจาก editor สลับแท็บ และก่อนหมดเวลา ถ้าเน็ตหลุดตอนบันทึกจะแสดง "บันทึกไม่สำเร็จ" ให้กดบันทึกอีกครั้ง
+- การสอบที่ติ๊ก "ต้องใช้ Safe Exam Browser" ยังเริ่มสอบไม่ได้ (รอ Phase 6)
 - การตั้งค่า SEB keys ยังไม่มีหน้าจอ (Phase 6) แต่ติ๊ก "ต้องใช้ Safe Exam Browser" ได้แล้ว
 - นำเข้านักศึกษาได้ครั้งละไม่เกิน 1,000 คน / 2 MB; ไฟล์ `.xls` แบบเก่าต้องบันทึกเป็น `.xlsx` ก่อน
 - อาจารย์สร้างบัญชีนักศึกษาได้เฉพาะผ่านการนำเข้าเข้ารายวิชาของตน และแก้ชื่อ/รีเซ็ตรหัสผ่านนักศึกษาไม่ได้ (ให้ admin ทำที่ `/admin/users`)

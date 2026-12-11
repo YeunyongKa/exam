@@ -31,4 +31,8 @@ export const LIMITS = {
   // Each import may create hundreds of accounts.
   studentImport: { limit: 20, windowSeconds: 600 },
   passwordChange: { limit: 5, windowSeconds: 900 },
+  // Starting / resuming an examination (page reloads included).
+  examStart: { limit: 30, windowSeconds: 300 },
+  // Saving code: manual saves, question switches and (Phase 5) auto-save.
+  answerSave: { limit: 90, windowSeconds: 60 },
 } as const;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -81,6 +81,12 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
+          {questions.length > 0 ? (
+            <Link href={`/teacher/preview/${examId}`} className={buttonClass("secondary")} data-testid="preview-exam">
+              <Eye className="size-4" aria-hidden />
+              {dict.examWorkspace.preview}
+            </Link>
+          ) : null}
           {actions.map((a) => (
             <ActionButton
               key={a}

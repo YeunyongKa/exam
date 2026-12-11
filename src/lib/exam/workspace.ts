@@ -1,0 +1,111 @@
+/**
+ * Pure helpers for the examination workspace (no I/O, unit-tested).
+ */
+
+export const MAX_SOURCE_LENGTH = 100_000;
+
+/** Maps a database error from start_examination_session to a dictionary error key. */
+export function sessionErrorKey(error: { message?: string; code?: string } | null | undefined): string {
+  const msg = error?.message ?? "";
+  if (msg.includes("SESSION_NOT_STARTED")) return "session_not_started";
+  if (msg.includes("SESSION_EXAM_ENDED")) return "session_exam_ended";
+  if (msg.includes("SESSION_EXAM_CLOSED")) return "session_exam_closed";
+  if (msg.includes("SESSION_SEB_REQUIRED")) return "session_seb_required";
+  if (msg.includes("SESSION_EXAM_NOT_FOUND")) return "session_not_found";
+  if (msg.includes("SESSION_NOT_STUDENT")) return "forbidden";
+  return "server";
+}
+
+/**
+ * Milliseconds until the session closes, measured on the server clock.
+ * `clockOffsetMs` = server time − browser time, taken when the page loaded,
+ * so a wrong clock on the student's computer does not change the countdown.
+ */
+export function remainingMs(closesAtIso: string, browserNow: number, clockOffsetMs: number): number {
+  const closes = new Date(closesAtIso).getTime();
+  if (Number.isNaN(closes)) return 0;
+  return Math.max(0, closes - (browserNow + clockOffsetMs));
+}
+
+/** The session closes at the earlier of its own deadline and the examination end. */
+export function sessionClosesAt(deadlineIso: string, examEndIso: string): string {
+  return new Date(deadlineIso).getTime() <= new Date(examEndIso).getTime() ? deadlineIso : examEndIso;
+}
+
+/** "1:05:09" or "05:09". Rounds up, so "00:00" means really over. */
+export function formatRemaining(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Colour of the countdown: calm, then amber under 10 minutes, red under 2. */
+export function timerTone(ms: number): "normal" | "warning" | "danger" {
+  if (ms <= 2 * 60_000) return "danger";
+  if (ms <= 10 * 60_000) return "warning";
+  return "normal";
+}
+
+export type LanguageOption = { key: string; name: string; monaco: string; template: string };
+
+/**
+ * The code each language starts with for one question: the saved answer for
+ * its language, otherwise the question's starter code, otherwise the
+ * language's default template.
+ */
+export function initialDrafts(
+  languages: LanguageOption[],
+  starterCode: unknown,
+  saved: { language_key: string; source_code: string } | null | undefined,
+): Record<string, string> {
+  const starters = starterCode && typeof starterCode === "object" && !Array.isArray(starterCode)
+    ? (starterCode as Record<string, unknown>)
+    : {};
+  const drafts: Record<string, string> = {};
+  for (const lang of languages) {
+    const s = starters[lang.key];
+    drafts[lang.key] = typeof s === "string" && s.length > 0 ? s : lang.template;
+  }
+  if (saved && saved.language_key in drafts) drafts[saved.language_key] = saved.source_code;
+  return drafts;
+}
+
+/** Starter code of one language for a question (for "reset"). */
+export function starterFor(lang: LanguageOption, starterCode: unknown): string {
+  const s =
+    starterCode && typeof starterCode === "object" && !Array.isArray(starterCode)
+      ? (starterCode as Record<string, unknown>)[lang.key]
+      : undefined;
+  return typeof s === "string" && s.length > 0 ? s : lang.template;
+}
+
+/** Initial language for a question: the saved one if still allowed, else the first allowed. */
+export function initialLanguage(languages: LanguageOption[], savedKey: string | null | undefined): string {
+  if (savedKey && languages.some((l) => l.key === savedKey)) return savedKey;
+  return languages[0]?.key ?? "";
+}
+
+/** Formats limits for display. */
+export function formatTimeLimit(ms: number): string {
+  return ms % 1000 === 0 ? `${ms / 1000} s` : `${(ms / 1000).toFixed(1)} s`;
+}
+export function formatMemoryLimit(kb: number): string {
+  return kb % 1024 === 0 ? `${kb / 1024} MB` : `${(kb / 1024).toFixed(1)} MB`;
+}
+
+/** Whether a session can still be worked on (server clock by default). */
+export function sessionIsRunning(
+  session: { status: string; deadline_at: string },
+  exam: { status: string; end_at: string },
+  now: number = Date.now(),
+): boolean {
+  return (
+    session.status === "in_progress" &&
+    exam.status === "published" &&
+    new Date(sessionClosesAt(session.deadline_at, exam.end_at)).getTime() > now
+  );
+}
