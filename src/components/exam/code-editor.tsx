@@ -26,6 +26,7 @@ export function CodeEditor({
   onChange,
   onSave,
   onBlur,
+  onRun,
   readOnly,
   theme,
   fontSize,
@@ -39,6 +40,8 @@ export function CodeEditor({
   onChange: (value: string) => void;
   onSave: () => void;
   onBlur: () => void;
+  /** Ctrl/⌘+Enter. */
+  onRun?: () => void;
   readOnly: boolean;
   theme: EditorTheme;
   fontSize: number;
@@ -49,10 +52,12 @@ export function CodeEditor({
   // Commands registered on mount call the latest callbacks through refs.
   const saveRef = useRef(onSave);
   const blurRef = useRef(onBlur);
+  const runRef = useRef(onRun);
   useEffect(() => {
     saveRef.current = onSave;
     blurRef.current = onBlur;
-  }, [onSave, onBlur]);
+    runRef.current = onRun;
+  }, [onSave, onBlur, onRun]);
 
   const beforeMount = (monaco: Monaco) => {
     registerLanguageHelpers(monaco);
@@ -60,6 +65,7 @@ export function CodeEditor({
 
   const onMount: OnMount = (editor: MonacoEditor.IStandaloneCodeEditor, monaco: Monaco) => {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current?.());
     editor.onDidBlurEditorText(() => blurRef.current());
 
     // Syntax underlines: on load, on model switch, and shortly after typing.

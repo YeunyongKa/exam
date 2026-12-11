@@ -35,4 +35,8 @@ export const LIMITS = {
   examStart: { limit: 30, windowSeconds: 300 },
   // Saving code: manual saves, question switches and (Phase 5) auto-save.
   answerSave: { limit: 90, windowSeconds: 60 },
+  // Judge0: Run Code, Submit Answer and teachers' "grade again".
+  codeRun: { limit: 20, windowSeconds: 60 },
+  submit: { limit: 10, windowSeconds: 60 },
+  regrade: { limit: 20, windowSeconds: 60 },
 } as const;

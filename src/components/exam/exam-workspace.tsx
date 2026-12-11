@@ -9,15 +9,22 @@ import {
   CircleAlert,
   Clock,
   Eye,
+  FileCheck2,
   Loader2,
+  Play,
   Minus,
   Moon,
   Plus,
+  ListChecks,
   RotateCcw,
   Save,
+  Send,
   Sun,
 } from "lucide-react";
 import { saveAnswer } from "@/lib/actions/exam-session";
+import { runCode, submitAnswer } from "@/lib/actions/judge";
+import type { RunResult, SubmissionView } from "@/lib/exam/judge-types";
+import { RunResults, Spinner, SubmissionSummary } from "./judge-panel";
 import {
   formatMemoryLimit,
   formatRemaining,
@@ -62,8 +69,14 @@ export type WorkspaceProps = {
   exitHref: string;
   locale: Locale;
   labels: Dictionary["examWorkspace"];
+  judgeLabels: Dictionary["judge"];
   errors: Record<string, string>;
+  /** Final submission of each question, as the student may see it. */
+  submissions?: Record<string, SubmissionView>;
 };
+
+type JudgeBusy = "run" | "all" | "submit" | null;
+type PanelTab = "output" | "submission";
 
 type SaveStatus = { state: "idle" | "saving" | "error"; error?: string; savedAt?: string };
 type Baseline = { lang: string; code: string };
@@ -72,7 +85,7 @@ const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 22, 24];
 const PREFS_KEY = "exam-editor-prefs";
 
 export function ExamWorkspace(props: WorkspaceProps) {
-  const { mode, languages, questions, labels: L, errors, session, locale } = props;
+  const { mode, languages, questions, labels: L, judgeLabels: JL, errors, session, locale } = props;
   const [index, setIndex] = useState(0);
   const question = questions[index];
 
@@ -112,6 +125,17 @@ export function ExamWorkspace(props: WorkspaceProps) {
     ),
   );
   const [languageNote, setLanguageNote] = useState(false);
+
+  // --- Run Code / Submit Answer ---
+  const [busy, setBusy] = useState<JudgeBusy>(null);
+  const [runResults, setRunResults] = useState<Record<string, RunResult>>({});
+  const [submissions, setSubmissions] = useState<Record<string, SubmissionView>>(props.submissions ?? {});
+  const [submitError, setSubmitError] = useState<Record<string, string | undefined>>({});
+  const [useCustom, setUseCustom] = useState(false);
+  const [customInput, setCustomInput] = useState<Record<string, string>>({});
+  const [askSubmit, setAskSubmit] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [tab, setTab] = useState<PanelTab>(mode === "readonly" ? "submission" : "output");
   const [askReset, setAskReset] = useState(false);
   const editorHandle = useRef<CodeEditorHandle | null>(null);
 
@@ -260,6 +284,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
     if (i === index) return;
     void save(question.id);
     setAskReset(false);
+    setAskSubmit(false);
     setLanguageNote(false);
     setIndex(i);
   };
@@ -275,6 +300,62 @@ export function ExamWorkspace(props: WorkspaceProps) {
     langRef.current = { ...langRef.current, [question.id]: key };
     setDirty((s) => ({ ...s, [question.id]: isDirty(question.id) }));
     setLanguageNote(true);
+  };
+
+  const canRun = mode === "preview" || (mode === "exam" && !expired);
+  const canSubmit = mode === "exam" && !expired && Boolean(session);
+
+  const doRun = async (all = false) => {
+    if (busy || !canRun || !langOption) return;
+    const qid = question.id;
+    const code = drafts.current[qid]?.[lang] ?? "";
+    setBusy(all ? "all" : "run");
+    setPanelOpen(true);
+    setTab("output");
+    let result: RunResult;
+    try {
+      result = await runCode({
+        sessionId: mode === "exam" ? (session?.id ?? null) : null,
+        questionId: qid,
+        languageKey: lang,
+        sourceCode: code,
+        customInput: useCustom && !all ? (customInput[qid] ?? "") : null,
+        allCases: all,
+      });
+    } catch {
+      result = { ok: false, error: "network" };
+    }
+    setRunResults((r) => ({ ...r, [qid]: result }));
+    setBusy(null);
+  };
+
+  const doSubmit = async () => {
+    setAskSubmit(false);
+    if (busy || !canSubmit || !session) return;
+    const qid = question.id;
+    const code = drafts.current[qid]?.[lang] ?? "";
+    setBusy("submit");
+    setPanelOpen(true);
+    setTab("submission");
+    setSubmitError((e) => ({ ...e, [qid]: undefined }));
+    let result: Awaited<ReturnType<typeof submitAnswer>>;
+    try {
+      result = await submitAnswer({ sessionId: session.id, questionId: qid, languageKey: lang, sourceCode: code });
+    } catch {
+      result = { ok: false, error: "network" };
+    }
+    if (result.ok) {
+      const sub = result.submission;
+      setSubmissions((s) => ({ ...s, [qid]: sub }));
+      // The submitted code is also stored as the latest saved answer.
+      baselines.current[qid] = { lang, code };
+      setStatus((s) => ({ ...s, [qid]: { state: "idle", savedAt: sub.submittedAt } }));
+      setDirty((d) => ({ ...d, [qid]: isDirty(qid) }));
+    } else {
+      const error = result.error;
+      setSubmitError((e) => ({ ...e, [qid]: error }));
+    }
+    setBusy(null);
   };
 
   const resetCode = () => {
@@ -362,6 +443,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
         >
           {questions.map((q, i) => {
             const saved = Boolean(status[q.id]?.savedAt);
+            const submitted = Boolean(submissions[q.id]);
             const active = i === index;
             return (
               <button
@@ -369,7 +451,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
                 type="button"
                 onClick={() => goTo(i)}
                 aria-current={active ? "step" : undefined}
-                title={`${t(L.question, { n: i + 1 })} · ${saved ? L.answered : L.notAnswered}`}
+                title={`${t(L.question, { n: i + 1 })} · ${submitted ? JL.submittedBadge : saved ? L.answered : L.notAnswered}`}
                 className={`relative flex size-11 shrink-0 items-center justify-center rounded-md text-sm font-semibold ${
                   active ? "bg-brand-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                 }`}
@@ -380,6 +462,13 @@ export function ExamWorkspace(props: WorkspaceProps) {
                   <span
                     className={`absolute top-1 right-1 size-2 rounded-full ${dirty[q.id] ? "bg-amber-400" : "bg-emerald-500"}`}
                     aria-hidden
+                  />
+                ) : null}
+                {submitted ? (
+                  <FileCheck2
+                    className={`absolute bottom-0.5 left-0.5 size-3.5 ${active ? "text-white" : "text-brand-700"}`}
+                    aria-hidden
+                    data-testid={`nav-submitted-q${i + 1}`}
                   />
                 ) : null}
               </button>
@@ -517,7 +606,62 @@ export function ExamWorkspace(props: WorkspaceProps) {
               )
             ) : null}
 
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {canRun ? (
+                <button
+                  type="button"
+                  onClick={() => void doRun(false)}
+                  disabled={busy !== null}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-700 px-3 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                  data-testid="run-button"
+                  title="Ctrl/⌘+Enter"
+                >
+                  {busy === "run" ? <Spinner /> : <Play className="size-4" aria-hidden />}
+                  {busy === "run" ? JL.running : JL.run}
+                </button>
+              ) : null}
+              {mode === "preview" ? (
+                <button
+                  type="button"
+                  onClick={() => void doRun(true)}
+                  disabled={busy !== null}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-50"
+                  data-testid="run-all-button"
+                  title={JL.runAllNote}
+                >
+                  {busy === "all" ? <Spinner /> : <ListChecks className="size-4" aria-hidden />}
+                  {JL.runAll}
+                </button>
+              ) : null}
+              {canSubmit ? (
+                askSubmit ? (
+                  <span className="inline-flex flex-wrap items-center gap-1 text-sm" data-testid="submit-confirm">
+                    <span className="text-slate-700">{JL.submitConfirm}</span>
+                    <button
+                      type="button"
+                      onClick={() => void doSubmit()}
+                      className="rounded-md bg-brand-700 px-2 py-1 font-medium text-white"
+                      data-testid="submit-yes"
+                    >
+                      {JL.submitYes}
+                    </button>
+                    <button type="button" onClick={() => setAskSubmit(false)} className="rounded-md px-2 py-1 text-slate-700 hover:bg-slate-100">
+                      {JL.cancel}
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAskSubmit(true)}
+                    disabled={busy !== null}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-brand-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+                    data-testid="submit-button"
+                  >
+                    {busy === "submit" ? <Spinner /> : <Send className="size-4" aria-hidden />}
+                    {busy === "submit" ? JL.submitting : JL.submit}
+                  </button>
+                )
+              ) : null}
               {mode === "exam" ? (
                 <>
                   <SaveIndicator status={st} dirty={Boolean(dirty[question.id])} labels={L} errors={errors} timeFmt={timeFmt} />
@@ -525,7 +669,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
                     type="button"
                     onClick={saveCurrent}
                     disabled={!canSave || st?.state === "saving"}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-brand-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-brand-700/50"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
                     data-testid="save-button"
                   >
                     <Save className="size-4" aria-hidden />
@@ -549,6 +693,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
                 onChange={onChange}
                 onSave={saveCurrent}
                 onBlur={saveCurrent}
+                onRun={canRun ? () => void doRun(false) : undefined}
                 readOnly={!editable}
                 theme={theme}
                 fontSize={fontSize}
@@ -558,6 +703,113 @@ export function ExamWorkspace(props: WorkspaceProps) {
               />
             ) : null}
           </div>
+
+          <section
+            className={`flex shrink-0 flex-col border-t border-slate-200 bg-slate-50 ${panelOpen ? "h-[38%] min-h-48" : ""}`}
+            aria-label={JL.output}
+            data-testid="judge-panel"
+          >
+            <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white px-2 py-1">
+              <div role="tablist" className="flex gap-1">
+                {mode !== "readonly" ? (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "output"}
+                    onClick={() => {
+                      setTab("output");
+                      setPanelOpen(true);
+                    }}
+                    className={`rounded px-2 py-1 text-sm ${tab === "output" ? "bg-slate-100 font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50"}`}
+                    data-testid="tab-output"
+                  >
+                    {JL.output}
+                  </button>
+                ) : null}
+                {mode !== "preview" ? (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "submission"}
+                    onClick={() => {
+                      setTab("submission");
+                      setPanelOpen(true);
+                    }}
+                    className={`rounded px-2 py-1 text-sm ${tab === "submission" ? "bg-slate-100 font-medium text-slate-900" : "text-slate-600 hover:bg-slate-50"}`}
+                    data-testid="tab-submission"
+                  >
+                    {JL.submission}
+                    {submissions[question.id] ? <FileCheck2 className="ml-1 inline size-3.5 text-brand-700" aria-hidden /> : null}
+                  </button>
+                ) : null}
+              </div>
+              {tab === "output" && canRun ? (
+                <label className="ml-2 inline-flex items-center gap-1.5 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={useCustom}
+                    onChange={(e) => {
+                      setUseCustom(e.target.checked);
+                      setPanelOpen(true);
+                    }}
+                    data-testid="custom-input-toggle"
+                  />
+                  {JL.customInput}
+                </label>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setPanelOpen((o) => !o)}
+                className="ml-auto rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+              >
+                {panelOpen ? JL.hidePanel : JL.showPanel}
+              </button>
+            </div>
+            {panelOpen ? (
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                {tab === "output" ? (
+                  <div className="space-y-3">
+                    {useCustom && canRun ? (
+                      <textarea
+                        value={customInput[question.id] ?? ""}
+                        onChange={(e) => setCustomInput((c) => ({ ...c, [question.id]: e.target.value }))}
+                        placeholder={JL.customInputPlaceholder}
+                        rows={3}
+                        spellCheck={false}
+                        className="block w-full rounded-md border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                        data-testid="custom-input"
+                      />
+                    ) : null}
+                    {busy === "run" || busy === "all" ? (
+                      <p className="inline-flex items-center gap-1.5 text-sm text-slate-600">
+                        <Spinner />
+                        {JL.running}
+                      </p>
+                    ) : runResults[question.id] ? (
+                      <RunResults result={runResults[question.id]} L={JL} errors={errors} />
+                    ) : (
+                      <p className="text-sm text-slate-500">{JL.noRunYet}</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {busy === "submit" ? (
+                      <p className="inline-flex items-center gap-1.5 text-sm text-slate-600">
+                        <Spinner />
+                        {JL.submitting}
+                      </p>
+                    ) : null}
+                    {submitError[question.id] ? (
+                      <p role="alert" className="text-sm text-red-700" data-testid="submit-error">
+                        {errors[submitError[question.id]!] ?? errors.server}
+                      </p>
+                    ) : null}
+                    <SubmissionSummary submission={submissions[question.id]} L={JL} timeFmt={timeFmt} />
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </section>
 
           <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500">
             <span>{L.shortcuts}</span>
