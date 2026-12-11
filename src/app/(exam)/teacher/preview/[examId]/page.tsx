@@ -7,6 +7,8 @@ import { loadWorkspaceExam } from "@/lib/exam/load-workspace";
 import { ExamWorkspace } from "@/components/exam/exam-workspace";
 
 export const metadata: Metadata = { title: "Preview" };
+// "Check all test cases" runs on Judge0 inside the Server Action request.
+export const maxDuration = 60;
 
 /** The student workspace as students will see it. Nothing is saved. */
 export default async function PreviewExamPage({ params }: PageProps<"/teacher/preview/[examId]">) {
@@ -39,6 +41,7 @@ export default async function PreviewExamPage({ params }: PageProps<"/teacher/pr
       exitHref={`/teacher/exams/${examId}`}
       locale={locale}
       labels={dict.examWorkspace}
+      judgeLabels={dict.judge}
       errors={dict.errors}
     />
   );

@@ -6,9 +6,12 @@ import { getDictionary } from "@/lib/i18n/server";
 import { isUuid } from "@/lib/actions/helpers";
 import { loadWorkspaceExam } from "@/lib/exam/load-workspace";
 import { sessionClosesAt } from "@/lib/exam/workspace";
+import { loadSubmissionSummary } from "@/lib/exam/submissions";
 import { ExamWorkspace, type SavedAnswer } from "@/components/exam/exam-workspace";
 
 export const metadata: Metadata = { title: "Examination" };
+// Submit Answer grades on Judge0 inside the Server Action request.
+export const maxDuration = 60;
 
 export default async function TakeExamPage({ params }: PageProps<"/student/take/[examId]">) {
   const user = await requireRole("student");
@@ -44,6 +47,8 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
     };
   }
 
+  const submissions = await loadSubmissionSummary(supabase, session.id);
+
   const closesAt = sessionClosesAt(session.deadline_at, exam.endAt);
   const running =
     session.status === "in_progress" &&
@@ -64,7 +69,9 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       exitHref={`/student/exams/${examId}`}
       locale={locale}
       labels={dict.examWorkspace}
+      judgeLabels={dict.judge}
       errors={dict.errors}
+      submissions={submissions}
     />
   );
 }
