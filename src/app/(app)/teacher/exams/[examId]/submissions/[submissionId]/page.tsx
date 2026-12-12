@@ -47,7 +47,7 @@ export default async function SubmissionPage({
     .select(
       `id, session_id, question_id, language_key, source_code, answer, logic_feedback, status, submitted_at, graded_at,
        max_score, auto_score, manual_score, final_score, passed_count, total_count,
-       question:examination_questions (position, title, question_type, content),
+       question:examination_questions (position, title, question_type, content, full_credit),
        session:examination_sessions (examination_id, student:profiles (full_name, student_id)),
        language:programming_languages (name),
        grading_results (test_case_id, test_case_was_hidden, verdict, points_awarded, stdout, stderr,
@@ -91,12 +91,15 @@ export default async function SubmissionPage({
           </h1>
           <p className="text-sm text-slate-600">
             {student?.student_id} · {sub.question?.title} ·{" "}
-            {logicType ? dict.logic.typeShort[logicType] : `${L.language}: ${sub.language?.name ?? sub.language_key}`}
+            {logicType
+              ? dict.logic.typeShort[logicType]
+              : `${L.language}: ${sub.language?.name ?? sub.language_key ?? "–"}`}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
             <Badge tone={sub.status === "graded" ? "green" : sub.status === "error" ? "red" : "slate"}>
               {submissionStatusLabel(L, sub.status)}
             </Badge>
+            {sub.question?.full_credit ? <Badge tone="green">{dict.corrections.fullCreditActive}</Badge> : null}
             <span>{t(L.submittedAt, { time: formatDateTime(sub.submitted_at, locale) })}</span>
             {sub.graded_at ? <span className="text-slate-500">{t(L.gradedAt, { time: formatDateTime(sub.graded_at, locale) })}</span> : null}
             {count && count > 1 ? <span className="text-slate-500">· {t(L.olderSubmissions, { n: count })}</span> : null}

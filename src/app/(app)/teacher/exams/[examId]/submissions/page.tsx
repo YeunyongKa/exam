@@ -11,6 +11,7 @@ import { sessionIsRunning } from "@/lib/exam/workspace";
 import { judge0About } from "@/lib/judge0/client";
 import { Card } from "@/components/ui/card";
 import { RegradeExamButtons } from "./regrade-buttons";
+import { CorrectionHistory } from "../questions/correction-history";
 
 export const metadata = { title: "Grading results" };
 // "Regrade" runs on Judge0 inside the Server Action request.
@@ -176,6 +177,14 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
           </table>
         )}
       </Card>
+
+      <CorrectionHistory
+        examId={examId}
+        title={dict.corrections.examHistory}
+        L={dict.corrections}
+        locale={locale}
+        showQuestion
+      />
     </div>
   );
 }
