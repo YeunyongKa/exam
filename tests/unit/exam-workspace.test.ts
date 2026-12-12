@@ -13,6 +13,7 @@ import {
   timerTone,
   type LanguageOption,
 } from "@/lib/exam/workspace";
+import { finishChecklist } from "@/lib/exam/workspace";
 import { saveAnswerSchema } from "@/lib/validation/answers";
 
 const py: LanguageOption = { key: "python3", name: "Python 3", monaco: "python", template: "# py\n" };
@@ -119,5 +120,31 @@ describe("save answer input", () => {
     expect(big.success).toBe(false);
     expect(big.error?.issues[0].message).toBe("code_too_long");
     expect(saveAnswerSchema.safeParse({ ...ok, sourceCode: 5 }).success).toBe(false);
+  });
+});
+
+describe("finishChecklist", () => {
+  const base = { saved: false, dirty: false, savedAt: null, submittedAt: null };
+  it("lists questions with no answer at all", () => {
+    expect(
+      finishChecklist([
+        { n: 1, isCode: false, ...base },
+        { n: 2, isCode: true, ...base },
+        { n: 3, isCode: false, ...base, dirty: true },
+      ]),
+    ).toEqual({ unanswered: [1, 2], notSubmitted: [] });
+  });
+  it("lists programming questions whose latest code was not submitted", () => {
+    const t0 = "2026-12-12T10:00:00Z";
+    const t1 = "2026-12-12T10:05:00Z";
+    expect(
+      finishChecklist([
+        { n: 1, isCode: true, ...base, saved: true, savedAt: t0 }, // saved, never submitted
+        { n: 2, isCode: true, ...base, saved: true, savedAt: t0, submittedAt: t0 }, // submitted as saved
+        { n: 3, isCode: true, ...base, saved: true, savedAt: t1, submittedAt: t0 }, // saved after submit
+        { n: 4, isCode: true, ...base, saved: true, savedAt: t0, submittedAt: t0, dirty: true }, // typed after
+        { n: 5, isCode: false, ...base, saved: true, savedAt: t0 }, // auto-graded: fine
+      ]),
+    ).toEqual({ unanswered: [], notSubmitted: [1, 3, 4] });
   });
 });

@@ -109,3 +109,42 @@ export function sessionIsRunning(
     new Date(sessionClosesAt(session.deadline_at, exam.end_at)).getTime() > now
   );
 }
+
+export type FinishQuestionState = {
+  /** Question number shown to the student (1-based). */
+  n: number;
+  /** Programming question (graded from "Submit Answer"), not an auto-graded one. */
+  isCode: boolean;
+  /** An answer is stored on the server. */
+  saved: boolean;
+  /** Changed in the browser since the last save. */
+  dirty: boolean;
+  savedAt: string | null;
+  /** Time of the final submission of a programming question. */
+  submittedAt: string | null;
+};
+
+/**
+ * What the "hand in" dialog warns about.
+ * - unanswered: nothing saved and nothing typed (any question type).
+ * - notSubmitted: programming questions whose current code was never sent
+ *   with "Submit Answer" (no submission, or code changed after the last
+ *   one). Only the last submission is graded, as when time runs out.
+ */
+export function finishChecklist(qs: FinishQuestionState[]): { unanswered: number[]; notSubmitted: number[] } {
+  const unanswered: number[] = [];
+  const notSubmitted: number[] = [];
+  for (const q of qs) {
+    const hasAnswer = q.saved || q.dirty || Boolean(q.submittedAt);
+    if (!hasAnswer) {
+      unanswered.push(q.n);
+      continue;
+    }
+    if (!q.isCode) continue;
+    const changedAfterSubmit =
+      q.dirty ||
+      (q.savedAt !== null && q.submittedAt !== null && new Date(q.savedAt).getTime() > new Date(q.submittedAt).getTime());
+    if (!q.submittedAt || changedAfterSubmit) notSubmitted.push(q.n);
+  }
+  return { unanswered, notSubmitted };
+}

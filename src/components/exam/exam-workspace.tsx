@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   Clock,
   Eye,
   FileCheck2,
+  Flag,
   Loader2,
   Play,
   Minus,
@@ -21,7 +23,13 @@ import {
   Send,
   Sun,
 } from "lucide-react";
-import { previewLogicAnswer, saveAnswer, saveLogicAnswer, type PreviewLogicResult } from "@/lib/actions/exam-session";
+import {
+  finishExam,
+  previewLogicAnswer,
+  saveAnswer,
+  saveLogicAnswer,
+  type PreviewLogicResult,
+} from "@/lib/actions/exam-session";
 import { runCode, submitAnswer } from "@/lib/actions/judge";
 import type { RunResult, SubmissionView } from "@/lib/exam/judge-types";
 import { RunResults, Spinner, SubmissionSummary } from "./judge-panel";
@@ -31,6 +39,7 @@ import {
   formatTimeLimit,
   initialDrafts,
   initialLanguage,
+  finishChecklist,
   remainingMs,
   starterFor,
   timerTone,
@@ -81,7 +90,7 @@ export type WorkspaceProps = {
   mode: "exam" | "readonly" | "preview";
   student: { name: string; code: string | null };
   exam: { title: string; courseCode: string; courseName: string };
-  session: { id: string; status: string; closesAt: string } | null;
+  session: { id: string; status: string; closesAt: string; submittedAt?: string | null } | null;
   /** Database clock when the page was rendered (ISO). */
   serverNow: string;
   languages: LanguageOption[];
@@ -177,6 +186,12 @@ export function ExamWorkspace(props: WorkspaceProps) {
   const [askReset, setAskReset] = useState(false);
   const editorHandle = useRef<CodeEditorHandle | null>(null);
 
+  // --- Hand in the whole examination before time is up ---
+  const router = useRouter();
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState<string | undefined>();
+
   // --- Editor preferences, kept in this browser only ---
   const [theme, setTheme] = useState<EditorTheme>("light");
   const [fontSize, setFontSize] = useState(15);
@@ -217,7 +232,8 @@ export function ExamWorkspace(props: WorkspaceProps) {
         : remainingMs(session.closesAt, clock.now, clock.offset)
       : null;
   const expired = mode === "exam" && remaining !== null && remaining <= 0;
-  const editable = mode === "preview" || (mode === "exam" && !expired);
+  const editable = mode === "preview" || (mode === "exam" && !expired && !finishing);
+  // While handing in, saves already running finish; nothing new starts after.
   const canSave = mode === "exam" && !expired;
   const canSaveRef = useRef(canSave);
   useEffect(() => {
@@ -332,6 +348,41 @@ export function ExamWorkspace(props: WorkspaceProps) {
       saveAllDirty();
     }
   }, [mode, remaining, saveAllDirty]);
+
+  /**
+   * Saves every unsaved answer, waits for saves that are still running, then
+   * asks the database to close the session. Nothing is handed in if a save
+   * fails, so no answer is lost silently.
+   */
+  const doFinish = async () => {
+    if (!session || finishing || busy !== null) return;
+    setFinishing(true);
+    setFinishError(undefined);
+    Object.values(logicTimers.current).forEach(clearTimeout);
+    await Promise.all(questions.map((q) => save(q.id)));
+    for (let i = 0; i < 50 && questions.some((q) => inFlight.current[q.id]); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (questions.some((q) => inFlight.current[q.id] || isDirty(q.id))) {
+      setFinishError("finish_save_failed");
+      setFinishing(false);
+      return;
+    }
+    let result: Awaited<ReturnType<typeof finishExam>>;
+    try {
+      result = await finishExam({ sessionId: session.id });
+    } catch {
+      result = { ok: false, error: "network" };
+    }
+    if (!result.ok) {
+      setFinishError(result.error);
+      setFinishing(false);
+      return;
+    }
+    canSaveRef.current = false;
+    router.replace(`${props.exitHref}?submitted=1`);
+    router.refresh();
+  };
 
   if (!question) return null;
   const lang = langByQ[question.id];
@@ -479,13 +530,52 @@ export function ExamWorkspace(props: WorkspaceProps) {
             {L.preview}
           </span>
         ) : null}
+        {mode === "exam" && session && !expired ? (
+          <button
+            type="button"
+            onClick={() => {
+              setFinishError(undefined);
+              setFinishOpen(true);
+            }}
+            disabled={finishing || busy !== null}
+            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            data-testid="finish-button"
+          >
+            <Flag className="size-4" aria-hidden />
+            {L.finishExam}
+          </button>
+        ) : null}
       </header>
+
+      {finishOpen && mode === "exam" && session && !expired ? (
+        <FinishDialog
+          labels={L}
+          errors={errors}
+          checklist={finishChecklist(
+            questions.map((q, i) => ({
+              n: i + 1,
+              isCode: !q.content,
+              saved: Boolean(status[q.id]?.savedAt),
+              dirty: Boolean(dirty[q.id]),
+              savedAt: status[q.id]?.savedAt ?? null,
+              submittedAt: submissions[q.id]?.submittedAt ?? null,
+            })),
+          )}
+          remaining={remaining === null ? null : formatRemaining(remaining)}
+          finishing={finishing}
+          error={finishError}
+          onCancel={() => setFinishOpen(false)}
+          onConfirm={() => void doFinish()}
+        />
+      ) : null}
 
       {mode === "preview" ? (
         <p className="border-b border-violet-200 bg-violet-50 px-4 py-1.5 text-sm text-violet-900">{L.previewNote}</p>
       ) : mode === "readonly" ? (
         <p className="border-b border-slate-200 bg-slate-50 px-4 py-1.5 text-sm text-slate-700" data-testid="readonly-note">
-          {L.readOnlyNote}
+          {session?.status === "submitted" && session.submittedAt
+            ? t(L.submittedNote, { time: timeFmt.format(new Date(session.submittedAt)) })
+            : L.readOnlyNote}
         </p>
       ) : expired ? (
         <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-sm font-medium text-red-800" data-testid="time-up">
@@ -1115,5 +1205,93 @@ function LogicSection({
         ) : null}
       </div>
     </section>
+  );
+}
+
+function FinishDialog(props: {
+  labels: Dictionary["examWorkspace"];
+  errors: Record<string, string>;
+  checklist: ReturnType<typeof finishChecklist>;
+  remaining: string | null;
+  finishing: boolean;
+  error?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { labels: L, checklist, finishing } = props;
+  const list = (ns: number[]) => ns.map((n) => t(L.question, { n })).join(", ");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !finishing) props.onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [finishing, props]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="finish-title"
+        className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl"
+        data-testid="finish-dialog"
+      >
+        <h2 id="finish-title" className="flex items-center gap-2 text-lg font-semibold">
+          <Flag className="size-5 text-emerald-700" aria-hidden />
+          {L.finishTitle}
+        </h2>
+        {props.remaining ? (
+          <p className="mt-1 text-sm text-slate-600">{t(L.finishTimeLeft, { time: props.remaining })}</p>
+        ) : null}
+        <div className="mt-4 space-y-2 text-sm">
+          {checklist.unanswered.length > 0 ? (
+            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-unanswered">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{t(L.finishUnanswered, { n: checklist.unanswered.length, list: list(checklist.unanswered) })}</span>
+            </p>
+          ) : null}
+          {checklist.notSubmitted.length > 0 ? (
+            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-not-submitted">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{t(L.finishNotSubmitted, { n: checklist.notSubmitted.length, list: list(checklist.notSubmitted) })}</span>
+            </p>
+          ) : null}
+          {checklist.unanswered.length === 0 && checklist.notSubmitted.length === 0 ? (
+            <p className="flex gap-2 rounded-md bg-emerald-50 p-2 text-emerald-900" data-testid="finish-all-done">
+              <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{L.finishAllDone}</span>
+            </p>
+          ) : null}
+          <p className="text-slate-700">{L.finishWarning}</p>
+          {props.error ? (
+            <p role="alert" className="flex gap-2 rounded-md bg-red-50 p-2 text-red-800" data-testid="finish-error">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{props.errors[props.error] ?? props.errors.server}</span>
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={props.onCancel}
+            disabled={finishing}
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+            data-testid="finish-cancel"
+          >
+            {L.finishCancel}
+          </button>
+          <button
+            type="button"
+            onClick={props.onConfirm}
+            disabled={finishing}
+            className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            data-testid="finish-confirm"
+          >
+            {finishing ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Flag className="size-4" aria-hidden />}
+            {finishing ? L.finishing : L.finishConfirm}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
