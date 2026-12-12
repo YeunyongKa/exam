@@ -8,7 +8,15 @@ import { passwordSchema } from "@/lib/validation/auth";
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
-export type ImportField = "studentId" | "fullName" | "prefix" | "firstName" | "lastName" | "email" | "password";
+export type ImportField =
+  | "studentId"
+  | "fullName"
+  | "nameEn"
+  | "prefix"
+  | "firstName"
+  | "lastName"
+  | "email"
+  | "password";
 
 /** Header aliases, compared after normalizeHeader(). Thai and English. */
 const HEADER_ALIASES: Record<ImportField, string[]> = {
@@ -16,7 +24,10 @@ const HEADER_ALIASES: Record<ImportField, string[]> = {
     "studentid", "studentno", "studentnumber", "studentcode", "sid", "id", "code",
     "รหัสนักศึกษา", "รหัสนิสิต", "รหัสประจำตัว", "รหัส", "เลขประจำตัว",
   ],
-  fullName: ["fullname", "name", "studentname", "ชื่อนามสกุล", "ชื่อสกุล", "ชื่อนักศึกษา"],
+  // NAME_TH is the Thai full name in reg.up.ac.th exports.
+  fullName: ["fullname", "name", "studentname", "nameth", "thainame", "ชื่อนามสกุล", "ชื่อสกุล", "ชื่อนักศึกษา", "ชื่อภาษาไทย"],
+  // English full name, used for the default password (reg.up.ac.th: NAME_EN).
+  nameEn: ["nameen", "englishname", "fullnameen", "nameenglish", "ชื่อภาษาอังกฤษ", "ชื่ออังกฤษ"],
   prefix: ["prefix", "title", "คำนำหน้า", "คำนำหน้าชื่อ"],
   firstName: ["firstname", "givenname", "ชื่อ", "ชื่อจริง"],
   lastName: ["lastname", "surname", "familyname", "นามสกุล"],
@@ -58,7 +69,10 @@ export function mapHeaderRow(row: unknown[]): ColumnMap {
 export function findHeader(rows: unknown[][]): { index: number; map: ColumnMap } | null {
   for (let i = 0; i < Math.min(rows.length, 15); i++) {
     const map = mapHeaderRow(rows[i] ?? []);
-    if (map.studentId !== undefined && (map.fullName !== undefined || map.firstName !== undefined)) {
+    if (
+      map.studentId !== undefined &&
+      (map.fullName !== undefined || map.firstName !== undefined || map.nameEn !== undefined)
+    ) {
       return { index: i, map };
     }
   }
@@ -87,11 +101,16 @@ export type ImportRowError =
   | "password_needs_letter"
   | "password_needs_digit";
 
+/** How initial passwords of new accounts are chosen (a Password column always wins). */
+export type PasswordMode = "pattern" | "random";
+
 export type ParsedStudentRow = {
   /** Row number as shown in Excel (1-based). */
   row: number;
   studentId: string;
   fullName: string;
+  /** English name without the title, single-spaced (e.g. "PEERAPHON SRIKAN"), or "". */
+  nameEn: string;
   email: string | null;
   password: string | null;
   errors: ImportRowError[];
@@ -128,20 +147,23 @@ export function parseStudentRows(rows: unknown[][]): ParseResult {
     } else if (map.prefix !== undefined) {
       fullName = `${get(row, "prefix")}${fullName}`;
     }
+    const nameEn = stripTitle(get(row, "nameEn"));
+    // Files with only an English name: it is the display name too.
+    if (!fullName) fullName = nameEn;
     const email = get(row, "email").toLowerCase() || null;
     const password = map.password === undefined ? null : get(row, "password") || null;
 
     const errors: ImportRowError[] = [];
     if (!STUDENT_ID.test(studentId)) errors.push("invalid_id");
     if (!fullName) errors.push("required_name");
-    else if (fullName.length > 200) errors.push("name_too_long");
+    else if (fullName.length > 200 || nameEn.length > 200) errors.push("name_too_long");
     if (email && (email.length > 254 || !EMAIL.test(email))) errors.push("invalid_email");
     if (password) {
       const r = passwordSchema.safeParse(password);
       if (!r.success) errors.push(r.error.issues[0].message as ImportRowError);
     }
 
-    const parsed: ParsedStudentRow = { row: i + 1, studentId, fullName, email, password, errors };
+    const parsed: ParsedStudentRow = { row: i + 1, studentId, fullName, nameEn, email, password, errors };
     if (studentId && seen.has(studentId)) {
       parsed.errors.push("duplicate_in_file");
     } else if (studentId) {
@@ -232,6 +254,54 @@ export function generatePassword(): string {
   if (!/[0-9]/.test(chars.join(""))) chars[0] = DIGITS[0];
   if (!/[a-z]/.test(chars.join(""))) chars[1] = LETTERS[0];
   return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
+}
+
+// Default password: <student ID>@<English first name>, e.g. 68020602@Peeraphon
+// ---------------------------------------------------------------------------
+// English titles in reg exports: "Mr.", "Miss", "Mrs."; also "Ms.", "Dr.", "Master".
+const TITLE = /^(?:(?:mrs|mr|ms|dr)\.?|miss|master)(?:\s+|(?<=\.))/i;
+
+/** "Mr. PEERAPHON  SRIKAN" -> "PEERAPHON SRIKAN" (title removed, single spaces). */
+export function stripTitle(nameEn: string): string {
+  const name = nameEn.normalize("NFC").replace(/\s+/g, " ").trim();
+  const stripped = name.replace(TITLE, "").trim();
+  // Never strip a name down to nothing ("Miss" alone stays as it is).
+  return stripped || name;
+}
+
+/** First word of an English name, first letter capitalised: "PEERAPHON SRIKAN" -> "Peeraphon". */
+export function englishFirstName(nameEn: string): string {
+  const first = stripTitle(nameEn).split(" ")[0] ?? "";
+  const lower = first.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+/**
+ * The predictable default password, or null when there is no usable English
+ * name (the caller then falls back to a random password). The result always
+ * satisfies passwordSchema, or null is returned.
+ */
+export function defaultPassword(studentId: string, nameEn: string): string | null {
+  const first = englishFirstName(nameEn);
+  if (!/[A-Za-z]/.test(first)) return null;
+  const password = `${studentId}@${first}`;
+  return passwordSchema.safeParse(password).success ? password : null;
+}
+
+/**
+ * reg.up.ac.th names its exports <year>_<term>_<course>_SEC_<section>.csv,
+ * e.g. 2569_2_2221321_SEC_1.csv. Returns null for any other name.
+ */
+export function parseRegFilename(filename: string): {
+  academicYear: number;
+  semester: number;
+  courseCode: string;
+  section: string;
+} | null {
+  const base = filename.replace(/^.*[\\/]/, "");
+  const m = /^(\d{4})_([1-3])_([A-Za-z0-9-]+)_SEC_([A-Za-z0-9]+)(?:\s*\(\d+\))?\.(csv|xlsx|txt)$/i.exec(base);
+  if (!m) return null;
+  return { academicYear: Number(m[1]), semester: Number(m[2]), courseCode: m[3].toUpperCase(), section: m[4] };
 }
 
 // Template ---------------------------------------------------------------------

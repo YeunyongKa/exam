@@ -2,9 +2,12 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { ROLE_HOME } from "@/lib/auth/roles";
 import { createClient as createSupabaseJs } from "@supabase/supabase-js";
 import { authorize } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getPublicEnv } from "@/lib/env";
 import { rateLimit, LIMITS } from "@/lib/rate-limit";
 import { writeAudit } from "@/lib/audit";
@@ -94,6 +97,18 @@ export async function changePassword(
     return { error: "server" };
   }
 
+  // The initial / reset password is gone: let the user into the app again.
+  // Only the service role can write this column.
+  if (user.mustChangePassword) {
+    const { error: flagError } = await createAdminClient()
+      .from("profiles")
+      .update({ must_change_password: false })
+      .eq("id", user.id);
+    if (flagError) console.error("[account] could not clear must_change_password", flagError.message);
+  }
+
   await writeAudit({ actorId: user.id, action: "auth.password_changed" });
+  // A forced change is done: continue to the user's own home page.
+  if (user.mustChangePassword) redirect(ROLE_HOME[user.role]);
   return { ok: true, nonce: Date.now() };
 }

@@ -305,14 +305,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"email": string | null,"full_name": string,"id": string,"is_active": boolean,"preferred_locale": string,"role": Database["public"]['Enums']["app_role"],"staff_id": string | null,"student_id": string | null,"updated_at": string
+                    "created_at": string,"email": string | null,"full_name": string,"full_name_en": string,"id": string,"is_active": boolean,"must_change_password": boolean,"preferred_locale": string,"role": Database["public"]['Enums']["app_role"],"staff_id": string | null,"student_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"id": string,"is_active"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"full_name_en"?: string,"id": string,"is_active"?: boolean,"must_change_password"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"id"?: string,"is_active"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"full_name_en"?: string,"id"?: string,"is_active"?: boolean,"must_change_password"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -472,8 +472,10 @@ isOneToOne: false
               "created_at": string,
 "email": string | null,
 "full_name": string,
+"full_name_en": string,
 "id": string,
 "is_active": boolean,
+"must_change_password": boolean,
 "preferred_locale": string,
 "role": Database["public"]['Enums']["app_role"],
 "staff_id": string | null,
