@@ -21,7 +21,7 @@ import {
   Send,
   Sun,
 } from "lucide-react";
-import { saveAnswer } from "@/lib/actions/exam-session";
+import { previewLogicAnswer, saveAnswer, saveLogicAnswer, type PreviewLogicResult } from "@/lib/actions/exam-session";
 import { runCode, submitAnswer } from "@/lib/actions/judge";
 import type { RunResult, SubmissionView } from "@/lib/exam/judge-types";
 import { RunResults, Spinner, SubmissionSummary } from "./judge-panel";
@@ -40,6 +40,14 @@ import { t, type Dictionary, type Locale } from "@/lib/i18n/dictionaries";
 import { APP_TIME_ZONE } from "@/lib/datetime";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor, type CodeEditorHandle, type EditorTheme } from "./code-editor";
+import { LogicAnswerArea } from "./logic-pane";
+import {
+  coerceAnswer,
+  emptyAnswer,
+  type LogicAnswer,
+  type LogicContent,
+  type QuestionType,
+} from "@/lib/exam/logic";
 
 export type WorkspaceQuestion = {
   id: string;
@@ -51,9 +59,22 @@ export type WorkspaceQuestion = {
   memoryLimitKb: number;
   starterCode: unknown;
   examples: { input: string; output: string }[];
+  type: QuestionType;
+  /** Student-visible material of a code-logic question; null for programming questions. */
+  content: LogicContent | null;
 };
 
-export type SavedAnswer = { languageKey: string; sourceCode: string; revision: number; savedAt: string };
+export type SavedAnswer = {
+  languageKey: string | null;
+  sourceCode: string;
+  /** Answer of a code-logic question. */
+  answer?: unknown;
+  revision: number;
+  savedAt: string;
+};
+
+/** Code-logic answers are kept as JSON text under this "language" key. */
+const LOGIC_KEY = "";
 
 export type WorkspaceProps = {
   /** exam: running session · readonly: session over · preview: teacher, nothing saved. */
@@ -70,6 +91,7 @@ export type WorkspaceProps = {
   locale: Locale;
   labels: Dictionary["examWorkspace"];
   judgeLabels: Dictionary["judge"];
+  logicLabels: Dictionary["logic"];
   errors: Record<string, string>;
   /** Final submission of each question, as the student may see it. */
   submissions?: Record<string, SubmissionView>;
@@ -98,12 +120,20 @@ export function ExamWorkspace(props: WorkspaceProps) {
     const l: Record<string, string> = {};
     for (const q of questions) {
       const saved = props.answers[q.id];
+      if (q.content) {
+        // Code-logic question: the answer is JSON, compared as text for "unsaved".
+        const json = JSON.stringify(coerceAnswer(q.content, saved?.answer));
+        d[q.id] = { [LOGIC_KEY]: json };
+        l[q.id] = LOGIC_KEY;
+        b[q.id] = { lang: LOGIC_KEY, code: saved ? json : JSON.stringify(emptyAnswer(q.content)) };
+        continue;
+      }
       d[q.id] = initialDrafts(
         languages,
         q.starterCode,
-        saved ? { language_key: saved.languageKey, source_code: saved.sourceCode } : null,
+        saved?.languageKey ? { language_key: saved.languageKey, source_code: saved.sourceCode } : null,
       );
-      l[q.id] = initialLanguage(languages, saved?.languageKey);
+      l[q.id] = initialLanguage(languages, saved?.languageKey ?? null);
       b[q.id] = { lang: l[q.id], code: d[q.id][l[q.id]] ?? "" };
     }
     return { drafts: d, baselines: b, langs: l };
@@ -112,6 +142,14 @@ export function ExamWorkspace(props: WorkspaceProps) {
     Object.fromEntries(Object.entries(initial.drafts).map(([k, v]) => [k, { ...v }])),
   );
   const baselines = useRef<Record<string, Baseline>>({ ...initial.baselines });
+  const [logicAnswers, setLogicAnswers] = useState<Record<string, LogicAnswer>>(() =>
+    Object.fromEntries(
+      questions.filter((q) => q.content).map((q) => [q.id, JSON.parse(initial.drafts[q.id][LOGIC_KEY]) as LogicAnswer]),
+    ),
+  );
+  const [previewResult, setPreviewResult] = useState<Record<string, PreviewLogicResult | "busy" | undefined>>({});
+  const logicTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const isLogic = useCallback((qid: string) => questions.some((q) => q.id === qid && q.content), [questions]);
   const [langByQ, setLangByQ] = useState<Record<string, string>>(initial.langs);
   const langRef = useRef(langByQ);
   useEffect(() => {
@@ -215,7 +253,9 @@ export function ExamWorkspace(props: WorkspaceProps) {
           setStatus((s) => ({ ...s, [qid]: { ...s[qid], state: "saving", error: undefined } }));
           let result: Awaited<ReturnType<typeof saveAnswer>>;
           try {
-            result = await saveAnswer({ sessionId: session.id, questionId: qid, languageKey: lang, sourceCode: code });
+            result = isLogic(qid)
+              ? await saveLogicAnswer({ sessionId: session.id, questionId: qid, answer: JSON.parse(code) })
+              : await saveAnswer({ sessionId: session.id, questionId: qid, languageKey: lang, sourceCode: code });
           } catch {
             result = { ok: false, error: "network" };
           }
@@ -234,7 +274,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
         inFlight.current[qid] = false;
       }
     },
-    [session, isDirty],
+    [session, isDirty, isLogic],
   );
 
   const saveAllDirty = useCallback(() => {
@@ -245,6 +285,24 @@ export function ExamWorkspace(props: WorkspaceProps) {
   const saveCurrent = useCallback(() => {
     if (currentId) void save(currentId);
   }, [currentId, save]);
+
+  // Code-logic answers save themselves a moment after each change.
+  const onLogicChange = useCallback(
+    (qid: string, answer: LogicAnswer) => {
+      setLogicAnswers((s) => ({ ...s, [qid]: answer }));
+      setPreviewResult((r) => ({ ...r, [qid]: undefined }));
+      drafts.current[qid] = { [LOGIC_KEY]: JSON.stringify(answer) };
+      setDirty((d) => ({ ...d, [qid]: isDirty(qid) }));
+      if (mode !== "exam") return;
+      clearTimeout(logicTimers.current[qid]);
+      logicTimers.current[qid] = setTimeout(() => void save(qid), 1200);
+    },
+    [mode, isDirty, save],
+  );
+  useEffect(() => {
+    const timers = logicTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
 
   // Save when the student leaves the tab or window.
   useEffect(() => {
@@ -489,17 +547,27 @@ export function ExamWorkspace(props: WorkspaceProps) {
             <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-800" data-testid="question-points">
               {t(L.points, { n: question.maxScore })}
             </span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
-              {L.timeLimit} {formatTimeLimit(question.timeLimitMs)}
-            </span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
-              {L.memoryLimit} {formatMemoryLimit(question.memoryLimitKb)}
-            </span>
+            {question.content ? (
+              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800" data-testid="question-type">
+                {props.logicLabels.typeShort[question.type]}
+              </span>
+            ) : (
+              <>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
+                  {L.timeLimit} {formatTimeLimit(question.timeLimitMs)}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">
+                  {L.memoryLimit} {formatMemoryLimit(question.memoryLimitKb)}
+                </span>
+              </>
+            )}
           </div>
           {question.description ? (
             <Markdown className="mt-4 text-slate-800">{question.description}</Markdown>
           ) : null}
 
+          {question.content ? null : (
+          <>
           <h3 className="mt-6 text-sm font-semibold">{L.examples}</h3>
           {question.examples.length === 0 ? (
             <p className="mt-1 text-sm text-slate-500">{L.noExamples}</p>
@@ -524,9 +592,82 @@ export function ExamWorkspace(props: WorkspaceProps) {
               ))}
             </div>
           )}
+          </>
+          )}
         </section>
 
-        {/* Editor */}
+        {question.content ? (
+          <LogicSection
+            key={question.id}
+            question={question}
+            content={question.content}
+            answer={logicAnswers[question.id]}
+            onChange={(a) => onLogicChange(question.id, a)}
+            mode={mode}
+            editable={editable}
+            fontSize={fontSize}
+            labels={props.logicLabels}
+            submission={submissions[question.id]}
+            preview={previewResult[question.id]}
+            onCheck={async () => {
+              const qid = question.id;
+              setPreviewResult((r) => ({ ...r, [qid]: "busy" }));
+              let res: PreviewLogicResult;
+              try {
+                res = await previewLogicAnswer({ questionId: qid, answer: logicAnswers[qid] });
+              } catch {
+                res = { ok: false, error: "network" };
+              }
+              setPreviewResult((r) => ({ ...r, [qid]: res }));
+            }}
+            errors={errors}
+            toolbar={
+              mode === "exam" ? (
+                <>
+                  <SaveIndicator status={st} dirty={Boolean(dirty[question.id])} labels={L} errors={errors} timeFmt={timeFmt} />
+                  <button
+                    type="button"
+                    onClick={saveCurrent}
+                    disabled={!canSave || st?.state === "saving"}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                    data-testid="save-button"
+                  >
+                    <Save className="size-4" aria-hidden />
+                    {L.save}
+                  </button>
+                </>
+              ) : null
+            }
+            fontControls={
+              <div className="flex items-center rounded-md border border-slate-300" role="group" aria-label={L.fontSize}>
+                <button
+                  type="button"
+                  className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
+                  onClick={() => setFontSize((f) => FONT_SIZES[Math.max(0, FONT_SIZES.indexOf(f) - 1)])}
+                  disabled={fontSize === FONT_SIZES[0]}
+                  title={L.fontSize}
+                >
+                  <Minus className="size-3.5" aria-hidden />
+                  <span className="sr-only">−</span>
+                </button>
+                <span className="w-7 text-center text-xs tabular-nums">{fontSize}</span>
+                <button
+                  type="button"
+                  className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
+                  onClick={() =>
+                    setFontSize((f) => FONT_SIZES[Math.min(FONT_SIZES.length - 1, FONT_SIZES.indexOf(f) + 1)])
+                  }
+                  disabled={fontSize === FONT_SIZES[FONT_SIZES.length - 1]}
+                  title={L.fontSize}
+                >
+                  <Plus className="size-3.5" aria-hidden />
+                  <span className="sr-only">+</span>
+                </button>
+              </div>
+            }
+          />
+        ) : (
+        /* Editor */
         <section className="flex min-h-[420px] min-w-0 flex-1 flex-col" aria-label="Code editor">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             <label className="flex items-center gap-1.5 text-sm">
@@ -816,6 +957,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
             {mode !== "preview" ? <span className="text-slate-400">{L.nextPhaseNote}</span> : null}
           </footer>
         </section>
+        )}
       </div>
     </div>
   );
@@ -870,5 +1012,104 @@ function SaveIndicator({
     <span className="text-xs" role="status" aria-live="polite" data-testid="save-status">
       {content}
     </span>
+  );
+}
+
+function LogicSection({
+  question,
+  content,
+  answer,
+  onChange,
+  mode,
+  editable,
+  fontSize,
+  labels: LL,
+  submission,
+  preview,
+  onCheck,
+  errors,
+  toolbar,
+  fontControls,
+}: {
+  question: WorkspaceQuestion;
+  content: LogicContent;
+  answer: LogicAnswer;
+  onChange: (a: LogicAnswer) => void;
+  mode: WorkspaceProps["mode"];
+  editable: boolean;
+  fontSize: number;
+  labels: Dictionary["logic"];
+  submission: SubmissionView | undefined;
+  preview: PreviewLogicResult | "busy" | undefined;
+  onCheck: () => void;
+  errors: Record<string, string>;
+  toolbar: React.ReactNode;
+  fontControls: React.ReactNode;
+}) {
+  return (
+    <section
+      className="flex min-h-[420px] min-w-0 flex-1 flex-col"
+      aria-label={LL.typeShort[question.type]}
+      data-testid="logic-pane"
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+        {content.language ? (
+          <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{content.language}</span>
+        ) : null}
+        {fontControls}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {mode === "preview" ? (
+            <button
+              type="button"
+              onClick={onCheck}
+              disabled={preview === "busy"}
+              className="inline-flex items-center gap-1.5 rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-800 disabled:opacity-50"
+              data-testid="logic-check"
+            >
+              {preview === "busy" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ListChecks className="size-4" aria-hidden />}
+              {preview === "busy" ? LL.checking : LL.check}
+            </button>
+          ) : null}
+          {toolbar}
+        </div>
+      </div>
+      {mode === "exam" ? (
+        <p className="border-b border-blue-200 bg-blue-50 px-3 py-1 text-xs text-blue-900">
+          {LL.autoSaveNote} {LL.scoreAfterNote}
+        </p>
+      ) : null}
+      {preview && preview !== "busy" ? (
+        <p
+          role="status"
+          className={`border-b px-3 py-1.5 text-sm ${preview.ok ? "border-violet-200 bg-violet-50 text-violet-900" : "border-red-200 bg-red-50 text-red-800"}`}
+          data-testid="logic-check-result"
+        >
+          {preview.ok
+            ? t(LL.checkResult, { score: preview.score, max: preview.maxScore, correct: preview.correct, total: preview.total })
+            : (errors[preview.error] ?? errors.server)}
+        </p>
+      ) : null}
+      {mode === "readonly" ? (
+        <p className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-800" data-testid="logic-result">
+          {!submission
+            ? LL.notAnswered
+            : submission.scoresVisible && submission.score !== null
+              ? t(LL.result, { score: submission.score, max: submission.maxScore })
+              : LL.resultHidden}
+        </p>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
+        {answer ? (
+          <LogicAnswerArea
+            content={content}
+            answer={answer}
+            onChange={onChange}
+            editable={editable}
+            fontSize={fontSize}
+            labels={LL}
+          />
+        ) : null}
+      </div>
+    </section>
   );
 }

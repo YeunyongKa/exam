@@ -31,7 +31,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .select(
       `*, course:courses (id, code, name),
        examination_languages (language_key),
-       examination_questions (id, position, title, max_score, test_cases (is_hidden))`,
+       examination_questions (id, position, title, max_score, question_type, test_cases (is_hidden))`,
     )
     .eq("id", examId)
     .maybeSingle();
@@ -146,7 +146,9 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
                     </Link>
                     <p className="text-xs text-slate-500">
                       {t(dict.questions.points, { n: Number(q.max_score) })} ·{" "}
-                      {q.test_cases.length === 0 ? (
+                      {q.question_type !== "code" ? (
+                        <span className="text-violet-700">{dict.logic.typeShort[q.question_type]}</span>
+                      ) : q.test_cases.length === 0 ? (
                         <span className="text-amber-700">{dict.questions.noTestCases}</span>
                       ) : (
                         t(dict.questions.testCases, { n: q.test_cases.length, hidden })

@@ -187,14 +187,14 @@ isOneToOne: false
                   ]
                 },"examination_questions": {
                   Row: {
-                    "comparison_mode": Database["public"]['Enums']["output_comparison"],"created_at": string,"description": string,"examination_id": string,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
+                    "comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"description": string,"examination_id": string,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"created_at"?: string,"description"?: string,"examination_id": string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
+                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id": string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"created_at"?: string,"description"?: string,"examination_id"?: string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
+                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id"?: string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -331,16 +331,36 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"student_answers": {
+                },"question_answer_keys": {
                   Row: {
-                    "created_at": string,"id": string,"language_key": string,"question_id": string,"revision": number,"saved_at": string,"session_id": string,"source_code": string,"updated_at": string
+                    "answer_key": NonNullable<Json>,"created_at": string,"id": string,"question_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"language_key": string,"question_id": string,"revision"?: number,"saved_at"?: string,"session_id": string,"source_code"?: string,"updated_at"?: string
+                    "answer_key": NonNullable<Json>,"created_at"?: string,"id"?: string,"question_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"language_key"?: string,"question_id"?: string,"revision"?: number,"saved_at"?: string,"session_id"?: string,"source_code"?: string,"updated_at"?: string
+                    "answer_key"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"question_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "question_answer_keys_question_id_fkey"
+      columns: ["question_id"]
+isOneToOne: true
+      referencedRelation: "examination_questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"student_answers": {
+                  Row: {
+                    "answer": Json | null,"created_at": string,"id": string,"language_key": string | null,"question_id": string,"revision": number,"saved_at": string,"session_id": string,"source_code": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answer"?: Json | null,"created_at"?: string,"id"?: string,"language_key"?: string | null,"question_id": string,"revision"?: number,"saved_at"?: string,"session_id": string,"source_code"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "answer"?: Json | null,"created_at"?: string,"id"?: string,"language_key"?: string | null,"question_id"?: string,"revision"?: number,"saved_at"?: string,"session_id"?: string,"source_code"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -365,14 +385,14 @@ isOneToOne: false
                   ]
                 },"submissions": {
                   Row: {
-                    "auto_score": number | null,"created_at": string,"failed_count": number,"final_score": number | null,"graded_at": string | null,"id": string,"is_final": boolean,"language_key": string,"manual_score": number | null,"max_score": number,"passed_count": number,"question_id": string,"review_note": string | null,"review_status": Database["public"]['Enums']["review_status"],"reviewed_at": string | null,"reviewed_by": string | null,"session_id": string,"source_code": string,"status": Database["public"]['Enums']["submission_status"],"submitted_at": string,"total_count": number,"updated_at": string
+                    "answer": Json | null,"auto_score": number | null,"created_at": string,"failed_count": number,"final_score": number | null,"graded_at": string | null,"id": string,"is_final": boolean,"language_key": string | null,"logic_feedback": Json | null,"manual_score": number | null,"max_score": number,"passed_count": number,"question_id": string,"review_note": string | null,"review_status": Database["public"]['Enums']["review_status"],"reviewed_at": string | null,"reviewed_by": string | null,"session_id": string,"source_code": string,"status": Database["public"]['Enums']["submission_status"],"submitted_at": string,"total_count": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key": string,"manual_score"?: number | null,"max_score": number,"passed_count"?: number,"question_id": string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id": string,"source_code": string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
+                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score": number,"passed_count"?: number,"question_id": string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id": string,"source_code": string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key"?: string,"manual_score"?: number | null,"max_score"?: number,"passed_count"?: number,"question_id"?: string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id"?: string,"source_code"?: string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
+                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score"?: number,"passed_count"?: number,"question_id"?: string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id"?: string,"source_code"?: string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -489,16 +509,54 @@ isOneToOne: false
               "graded_at": string,"language_key": string,"max_score": number,"passed_count": number,"public_results": Json,"question_id": string,"score": number,"scores_visible": boolean,"status": Database["public"]['Enums']["submission_status"],"submission_id": string,"submitted_at": string,"total_count": number
             }[]
                            },
+"preview_logic_answer":
+{ Args: { "p_answer": Json,"p_question_id": string }; Returns: Json
+                           },
 "record_submission_grading":
 { Args: { "p_error"?: boolean,"p_results": Json,"p_submission_id": string }; Returns: {
-              "auto_score": number | null,
+              "answer": Json | null,
+"auto_score": number | null,
 "created_at": string,
 "failed_count": number,
 "final_score": number | null,
 "graded_at": string | null,
 "id": string,
 "is_final": boolean,
-"language_key": string,
+"language_key": string | null,
+"logic_feedback": Json | null,
+"manual_score": number | null,
+"max_score": number,
+"passed_count": number,
+"question_id": string,
+"review_note": string | null,
+"review_status": Database["public"]['Enums']["review_status"],
+"reviewed_at": string | null,
+"reviewed_by": string | null,
+"session_id": string,
+"source_code": string,
+"status": Database["public"]['Enums']["submission_status"],
+"submitted_at": string,
+"total_count": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "submissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"regrade_logic_submission":
+{ Args: { "p_submission_id": string }; Returns: {
+              "answer": Json | null,
+"auto_score": number | null,
+"created_at": string,
+"failed_count": number,
+"final_score": number | null,
+"graded_at": string | null,
+"id": string,
+"is_final": boolean,
+"language_key": string | null,
+"logic_feedback": Json | null,
 "manual_score": number | null,
 "max_score": number,
 "passed_count": number,
@@ -523,6 +581,11 @@ isOneToOne: false
 "reorder_exam_questions":
 { Args: { "p_examination_id": string,"p_question_ids": (string)[] }; Returns: undefined
                            },
+"save_logic_answer":
+{ Args: { "p_answer": Json,"p_question_id": string,"p_session_id": string }; Returns: {
+              "revision": number,"saved_at": string
+            }[]
+                           },
 "start_examination_session":
 { Args: { "p_examination_id": string }; Returns: {
               "deadline_at": string,"resumed": boolean,"session_id": string,"started_at": string,"status": Database["public"]['Enums']["session_status"]
@@ -538,7 +601,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "activity_event_type": "session_start"|"session_resume"|"tab_hidden"|"tab_visible"|"window_blur"|"window_focus"|"fullscreen_enter"|"fullscreen_exit"|"copy"|"cut"|"paste"|"context_menu"|"before_unload"|"offline"|"online"|"seb_check_failed","activity_severity": "info"|"warning"|"review_required","app_role": "student"|"teacher"|"admin","course_teacher_role": "owner"|"instructor"|"assistant","enrollment_status": "active"|"dropped","exam_status": "draft"|"published"|"closed"|"archived","grading_verdict": "accepted"|"wrong_answer"|"compilation_error"|"runtime_error"|"time_limit_exceeded"|"memory_limit_exceeded"|"internal_error","output_comparison": "exact"|"trim_trailing"|"ignore_whitespace","review_status": "not_required"|"required"|"in_review"|"reviewed","scoring_mode": "partial"|"all_or_nothing","session_status": "in_progress"|"submitted"|"auto_submitted"|"terminated","submission_status": "pending"|"grading"|"graded"|"error"
+            "activity_event_type": "session_start"|"session_resume"|"tab_hidden"|"tab_visible"|"window_blur"|"window_focus"|"fullscreen_enter"|"fullscreen_exit"|"copy"|"cut"|"paste"|"context_menu"|"before_unload"|"offline"|"online"|"seb_check_failed","activity_severity": "info"|"warning"|"review_required","app_role": "student"|"teacher"|"admin","course_teacher_role": "owner"|"instructor"|"assistant","enrollment_status": "active"|"dropped","exam_status": "draft"|"published"|"closed"|"archived","grading_verdict": "accepted"|"wrong_answer"|"compilation_error"|"runtime_error"|"time_limit_exceeded"|"memory_limit_exceeded"|"internal_error","output_comparison": "exact"|"trim_trailing"|"ignore_whitespace","question_type": "code"|"parsons"|"fill_blank"|"predict_output"|"find_bug","review_status": "not_required"|"required"|"in_review"|"reviewed","scoring_mode": "partial"|"all_or_nothing","session_status": "in_progress"|"submitted"|"auto_submitted"|"terminated","submission_status": "pending"|"grading"|"graded"|"error"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -658,7 +721,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "activity_event_type": ["session_start", "session_resume", "tab_hidden", "tab_visible", "window_blur", "window_focus", "fullscreen_enter", "fullscreen_exit", "copy", "cut", "paste", "context_menu", "before_unload", "offline", "online", "seb_check_failed"],"activity_severity": ["info", "warning", "review_required"],"app_role": ["student", "teacher", "admin"],"course_teacher_role": ["owner", "instructor", "assistant"],"enrollment_status": ["active", "dropped"],"exam_status": ["draft", "published", "closed", "archived"],"grading_verdict": ["accepted", "wrong_answer", "compilation_error", "runtime_error", "time_limit_exceeded", "memory_limit_exceeded", "internal_error"],"output_comparison": ["exact", "trim_trailing", "ignore_whitespace"],"review_status": ["not_required", "required", "in_review", "reviewed"],"scoring_mode": ["partial", "all_or_nothing"],"session_status": ["in_progress", "submitted", "auto_submitted", "terminated"],"submission_status": ["pending", "grading", "graded", "error"]
+            "activity_event_type": ["session_start", "session_resume", "tab_hidden", "tab_visible", "window_blur", "window_focus", "fullscreen_enter", "fullscreen_exit", "copy", "cut", "paste", "context_menu", "before_unload", "offline", "online", "seb_check_failed"],"activity_severity": ["info", "warning", "review_required"],"app_role": ["student", "teacher", "admin"],"course_teacher_role": ["owner", "instructor", "assistant"],"enrollment_status": ["active", "dropped"],"exam_status": ["draft", "published", "closed", "archived"],"grading_verdict": ["accepted", "wrong_answer", "compilation_error", "runtime_error", "time_limit_exceeded", "memory_limit_exceeded", "internal_error"],"output_comparison": ["exact", "trim_trailing", "ignore_whitespace"],"question_type": ["code", "parsons", "fill_blank", "predict_output", "find_bug"],"review_status": ["not_required", "required", "in_review", "reviewed"],"scoring_mode": ["partial", "all_or_nothing"],"session_status": ["in_progress", "submitted", "auto_submitted", "terminated"],"submission_status": ["pending", "grading", "graded", "error"]
           }
         }
 } as const

@@ -7,7 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit, LIMITS } from "@/lib/rate-limit";
 import { getRequestInfo } from "@/lib/request";
 import { sessionErrorKey } from "@/lib/exam/workspace";
-import { saveAnswerSchema } from "@/lib/validation/answers";
+import { previewLogicAnswerSchema, saveAnswerSchema, saveLogicAnswerSchema } from "@/lib/validation/answers";
+import type { Json } from "@/types/database";
 import { formText, isUuid, type FormState } from "./helpers";
 
 /**
@@ -89,4 +90,65 @@ export async function saveAnswer(input: unknown): Promise<SaveAnswerResult> {
     return { ok: false, error: "server" };
   }
   return { ok: true, revision: data.revision, savedAt: data.saved_at };
+}
+
+/**
+ * Saves the answer of a code-logic question. The database checks the
+ * session exactly as for code, then saves AND grades the answer in one step
+ * (public.save_logic_answer), so the latest answer always counts.
+ */
+export async function saveLogicAnswer(input: unknown): Promise<SaveAnswerResult> {
+  const user = await authorize("student");
+  if (!user) return { ok: false, error: "session" };
+  const parsed = saveLogicAnswerSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid_value" };
+  if (!(await rateLimit(`answer:${user.id}`, LIMITS.answerSave.limit, LIMITS.answerSave.windowSeconds))) {
+    return { ok: false, error: "rate_limited" };
+  }
+
+  const { sessionId, questionId, answer } = parsed.data;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("save_logic_answer", {
+    p_session_id: sessionId,
+    p_question_id: questionId,
+    p_answer: answer as Json,
+  });
+  const row = data?.[0];
+  if (error || !row) {
+    const msg = error?.message ?? "";
+    if (msg.includes("SAVE_CLOSED") || error?.code === "42501") return { ok: false, error: "save_closed" };
+    if (msg.includes("SAVE_INVALID")) return { ok: false, error: "invalid_value" };
+    console.error("[saveLogicAnswer]", msg);
+    return { ok: false, error: "server" };
+  }
+  return { ok: true, revision: row.revision, savedAt: row.saved_at };
+}
+
+export type PreviewLogicResult =
+  | { ok: true; score: number; correct: number; total: number; maxScore: number }
+  | { ok: false; error: string };
+
+/** Teacher preview: grades an answer with the real answer key; nothing is stored. */
+export async function previewLogicAnswer(input: unknown): Promise<PreviewLogicResult> {
+  const user = await authorize("teacher", "admin");
+  if (!user) return { ok: false, error: "forbidden" };
+  const parsed = previewLogicAnswerSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid_value" };
+  const supabase = await createClient();
+  const [{ data, error }, { data: q }] = await Promise.all([
+    supabase.rpc("preview_logic_answer", { p_question_id: parsed.data.questionId, p_answer: parsed.data.answer as Json }),
+    supabase.from("examination_questions").select("max_score").eq("id", parsed.data.questionId).maybeSingle(),
+  ]);
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+    if (error) console.error("[previewLogicAnswer]", error.message);
+    return { ok: false, error: error?.code === "42501" ? "forbidden" : "server" };
+  }
+  const r = data as Record<string, unknown>;
+  return {
+    ok: true,
+    score: Number(r.score ?? 0),
+    correct: Number(r.correct ?? 0),
+    total: Number(r.total ?? 0),
+    maxScore: Number(q?.max_score ?? 0),
+  };
 }

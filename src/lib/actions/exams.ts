@@ -3,18 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/types/database";
 import { fieldErrors } from "@/lib/validation/users";
 import {
   EXAM_STATUS_ACTIONS,
   examColumns,
   examFormValues,
   examSchema,
+  logicQuestionFormValues,
+  logicQuestionSchema,
   questionFormValues,
   questionSchema,
   testCaseFormValues,
   testCaseSchema,
   type ExamStatusAction,
 } from "@/lib/validation/exams";
+import { buildLogicQuestion, parseLineList } from "@/lib/exam/logic";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -219,6 +223,86 @@ export async function saveQuestion(_prev: FormState, formData: FormData): Promis
   if (error) return dbErrorState(error, "questions.create");
   revalidateExam(examId);
   redirect(`/teacher/exams/${examId}/questions/${id}`);
+}
+
+/**
+ * Saves a code-logic question (Parsons, fill-in, predict output, find the
+ * bug). The teacher's code is split into what students see (content) and
+ * the answer key, which is stored where only teachers can read it.
+ */
+export async function saveLogicQuestion(_prev: FormState, formData: FormData): Promise<FormState> {
+  const g = await staffGuard();
+  if ("error" in g) return { error: g.error };
+  const examId = formData.get("examId");
+  const questionId = formData.get("questionId");
+  if (!isUuid(examId) || (questionId && !isUuid(questionId))) return { error: "forbidden" };
+  const parsed = logicQuestionSchema.safeParse(logicQuestionFormValues(formData));
+  if (!parsed.success) return { fields: fieldErrors(parsed.error) };
+  const v = parsed.data;
+
+  const bugLines = v.questionType === "find_bug" ? parseLineList(v.bugLines) : [];
+  if (bugLines === null) return { fields: { bugLines: "logic_bug_line_range" } };
+  const built = buildLogicQuestion({
+    type: v.questionType,
+    language: v.language,
+    source: v.source,
+    parsonsIndent: v.parsonsIndent,
+    ignoreCase: v.ignoreCase,
+    ignoreWhitespace: v.ignoreWhitespace,
+    expectedOutputs: [v.expectedOutput, v.altOutput],
+    bugLines,
+    revealBugCount: v.revealBugCount,
+  });
+  if (!built.ok) return { fields: { [built.field]: built.error } };
+
+  const columns = {
+    title: v.title,
+    description: v.description,
+    max_score: v.maxScore,
+    scoring_mode: v.scoringMode,
+    comparison_mode: v.comparisonMode,
+    content: built.content as NonNullable<Json>,
+  };
+
+  const supabase = await createClient();
+  let id = typeof questionId === "string" && questionId ? questionId : null;
+  if (id) {
+    // The type of an existing question never changes.
+    const { data, error } = await supabase
+      .from("examination_questions")
+      .update(columns)
+      .eq("id", id)
+      .eq("examination_id", examId)
+      .eq("question_type", v.questionType)
+      .select("id");
+    if (error) return dbErrorState(error, "questions.update");
+    if (!data?.length) return { error: "forbidden" };
+  } else {
+    const { data: last } = await supabase
+      .from("examination_questions")
+      .select("position")
+      .eq("examination_id", examId)
+      .order("position", { ascending: false })
+      .limit(1);
+    id = crypto.randomUUID();
+    const { error } = await supabase.from("examination_questions").insert({
+      id,
+      examination_id: examId,
+      position: (last?.[0]?.position ?? 0) + 1,
+      question_type: v.questionType,
+      ...columns,
+    });
+    if (error) return dbErrorState(error, "questions.create");
+  }
+
+  const { error: keyError } = await supabase
+    .from("question_answer_keys")
+    .upsert({ question_id: id, answer_key: built.answerKey as NonNullable<Json> }, { onConflict: "question_id" });
+  if (keyError) return dbErrorState(keyError, "questions.answer_key");
+
+  revalidateExam(examId);
+  if (!questionId) redirect(`/teacher/exams/${examId}/questions/${id}`);
+  return { ok: true, nonce: Date.now() };
 }
 
 export async function deleteQuestion(_prev: FormState, formData: FormData): Promise<FormState> {

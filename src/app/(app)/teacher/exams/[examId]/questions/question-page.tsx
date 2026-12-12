@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
 import { ActionButton } from "@/components/forms";
 import { QuestionForm, TestCaseForm } from "./question-forms";
+import { LogicQuestionForm } from "./logic-question-form";
+import { authoringFromStored, isLogicType, LOGIC_TYPES, type QuestionType } from "@/lib/exam/logic";
 
 function preview(text: string, empty: string) {
   const line = text.split("\n").slice(0, 2).join(" ⏎ ");
@@ -19,13 +21,21 @@ function preview(text: string, empty: string) {
 }
 
 /** Shared by /questions/new and /questions/[questionId]. */
-export async function QuestionPage({ examId, questionId }: { examId: string; questionId?: string }) {
+export async function QuestionPage({
+  examId,
+  questionId,
+  newType = "code",
+}: {
+  examId: string;
+  questionId?: string;
+  newType?: QuestionType;
+}) {
   await requireRole("teacher", "admin");
   if (!isUuid(examId) || (questionId !== undefined && !isUuid(questionId))) notFound();
   const { dict } = await getDictionary();
   const supabase = await createClient();
 
-  const [{ data: exam }, { data: question }, { data: locked }] = await Promise.all([
+  const [{ data: exam }, { data: question }, { data: locked }, { data: answerKey }, { data: allLanguages }] = await Promise.all([
     supabase
       .from("examinations")
       .select("id, title, examination_languages (language_key, language:programming_languages (key, name, default_template, sort_order))")
@@ -40,6 +50,10 @@ export async function QuestionPage({ examId, questionId }: { examId: string; que
           .maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.rpc("examination_is_locked", { p_examination_id: examId }),
+    questionId
+      ? supabase.from("question_answer_keys").select("answer_key").eq("question_id", questionId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase.from("programming_languages").select("name, sort_order").eq("is_enabled", true).order("sort_order"),
   ]);
   if (!exam || (questionId && !question)) notFound();
 
@@ -50,6 +64,9 @@ export async function QuestionPage({ examId, questionId }: { examId: string; que
     .map((l) => ({ key: l.key, name: l.name, template: l.default_template }));
   const cases = [...(question?.test_cases ?? [])].sort((a, b) => a.position - b.position);
   const confirm = { prompt: dict.common.confirm, yes: dict.common.yes, cancel: dict.common.cancel };
+  const type: QuestionType = question ? question.question_type : newType;
+  const logicType = isLogicType(type) ? type : null;
+  const stored = logicType && question ? authoringFromStored(logicType, question.content, answerKey?.answer_key) : null;
 
   return (
     <div className="space-y-6">
@@ -76,7 +93,60 @@ export async function QuestionPage({ examId, questionId }: { examId: string; que
             ) : null
           }
         />
-        <div className="p-5">
+        <div className="space-y-4 p-5">
+          {question ? (
+            <p className="text-sm text-slate-600">
+              {dict.logic.typeLabel}: <span className="font-medium text-slate-900">{dict.logic.types[type]}</span>
+            </p>
+          ) : (
+            <div>
+              <p className="mb-2 text-sm font-medium text-slate-700">{dict.logic.typeLabel}</p>
+              <div className="flex flex-wrap gap-2" role="tablist">
+                {(["code", ...LOGIC_TYPES] as QuestionType[]).map((qt) => (
+                  <Link
+                    key={qt}
+                    href={`/teacher/exams/${examId}/questions/new${qt === "code" ? "" : `?type=${qt}`}`}
+                    role="tab"
+                    aria-selected={qt === type}
+                    className={`rounded-md border px-3 py-1.5 text-sm ${
+                      qt === type
+                        ? "border-brand-700 bg-brand-700 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                    data-testid={`type-${qt}`}
+                  >
+                    {dict.logic.types[qt]}
+                  </Link>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">{dict.logic.typeHint}</p>
+            </div>
+          )}
+          {logicType ? (
+            <LogicQuestionForm
+              key={logicType}
+              examId={examId}
+              type={logicType}
+              question={
+                question && stored
+                  ? {
+                      id: question.id,
+                      title: question.title,
+                      description: question.description,
+                      maxScore: Number(question.max_score),
+                      scoringMode: question.scoring_mode,
+                      comparisonMode: question.comparison_mode,
+                      ...stored,
+                    }
+                  : undefined
+              }
+              languageNames={(allLanguages ?? []).map((l) => l.name)}
+              locked={isLocked}
+              labels={dict.questions}
+              logicLabels={dict.logic}
+              errors={dict.errors}
+            />
+          ) : (
           <QuestionForm
             examId={examId}
             question={
@@ -99,10 +169,11 @@ export async function QuestionPage({ examId, questionId }: { examId: string; que
             labels={dict.questions}
             errors={dict.errors}
           />
+          )}
         </div>
       </Card>
 
-      {question ? (
+      {question && !logicType ? (
         <Card>
           <CardHeader title={`${dict.testCases.title} (${cases.length})`} />
           <div className="space-y-4 p-5">

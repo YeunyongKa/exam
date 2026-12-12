@@ -73,6 +73,23 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 
 ยังไม่มีใน Phase 4 (ตามแผน): ปุ่มส่งข้อสอบทั้งชุด, ส่งอัตโนมัติเมื่อหมดเวลา, auto-save เป็นระยะ และ heartbeat (Phase 5) — ตอนนี้คำตอบที่ **Submit** แล้วเท่านั้นที่มีคะแนน ข้อที่บันทึกไว้แต่ไม่ได้กด Submit ยังไม่ถูกตรวจ; ให้คะแนนเอง/manual review, dashboard ผลสอบเต็มรูปแบบ และ export Excel (Phase 7)
 
+## 1.4 โจทย์วัด logic แบบตรวจอัตโนมัติ (ไม่รันโค้ด ไม่ใช้ AI)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| ประเภทโจทย์ใหม่ | ตอนเพิ่มโจทย์ เลือกประเภทได้ 5 แบบ: **เขียนโปรแกรม** (แบบเดิม, รันกับ test case), **เรียงบรรทัดโค้ด** (Parsons), **เติมโค้ดในช่องว่าง**, **ทายผลลัพธ์ของโค้ด**, **หาบรรทัดที่ผิด** ประเภทเปลี่ยนไม่ได้หลังสร้าง |
+| เรียงบรรทัดโค้ด | อาจารย์วางโค้ดที่ถูกต้อง ทุกบรรทัดที่ไม่ว่างเป็น 1 ชิ้น ระบบสลับลำดับให้ตอนบันทึก (เลือกแบบที่ห่างจากเฉลยที่สุด) นักศึกษาลากหรือกด ↑ ↓ เลือกได้ว่าให้นักศึกษาจัดย่อหน้าเอง (← →) สำหรับ Python บรรทัดซ้ำกัน เช่น `}` สลับกันได้ไม่ถือว่าผิด |
+| เติมช่องว่าง | อาจารย์ครอบคำตอบด้วย `{{ }}` เช่น `for (int i = 0; {{i < n}}; i++)` รับหลายคำตอบคั่นด้วย `\|\|\|` เช่น `{{i < n \|\|\| i <= n - 1}}` (ใช้ `\|\|` ในคำตอบได้) ตั้งได้ว่าไม่สนช่องว่าง (ค่าเริ่มต้น) และไม่สนตัวพิมพ์เล็ก/ใหญ่ |
+| ทายผลลัพธ์ | โค้ด + ผลลัพธ์ที่ถูก (และผลลัพธ์อื่นที่ยอมรับได้อีก 1 แบบ) เปรียบเทียบด้วยกฎเดียวกับโจทย์เขียนโปรแกรม (ไม่สนช่องว่างท้ายบรรทัด / ตรงทุกตัว / ไม่สนช่องว่าง) + ไม่สนตัวพิมพ์ได้ |
+| หาบรรทัดที่ผิด | อาจารย์คลิกเลขบรรทัดที่ผิดในตัวอย่าง (เลือกได้หลายบรรทัด) และเลือกได้ว่าจะบอกนักศึกษาหรือไม่ว่าผิดกี่บรรทัด นักศึกษาคลิกบรรทัดเพื่อเลือก |
+| คะแนน | "ต้องถูกทั้งหมด" หรือ "บางส่วน": เติมช่องว่าง = ช่องที่ถูก ÷ ทั้งหมด; ทายผลลัพธ์ = บรรทัดที่ตรง ÷ จำนวนบรรทัด; หาบรรทัดผิด = (ที่หาเจอ − ที่เลือกผิด) ÷ จำนวนบรรทัดผิด ไม่ต่ำกว่า 0 (กันการเลือกทุกบรรทัด); เรียงบรรทัด = ความคืบหน้าจากลำดับที่สลับไว้ไปสู่ลำดับที่ถูก (วัดด้วย longest common subsequence) ไม่แตะเลยได้ 0 |
+| ความปลอดภัยของเฉลย | เฉลยอยู่ในตาราง `question_answer_keys` ที่อ่านได้เฉพาะอาจารย์ของรายวิชา (RLS) สิ่งที่นักศึกษาเห็น (`examination_questions.content`) ไม่มีคำตอบ และถูกล็อกเหมือน test case เมื่อมีนักศึกษาเริ่มสอบแล้ว |
+| การตรวจ | **database ตรวจเอง** (`private.grade_logic_answer`) ทุกครั้งที่นักศึกษาบันทึก (บันทึกอัตโนมัติ 1.2 วินาทีหลังแก้ และเมื่อเปลี่ยนข้อ/ออกจากหน้า) ผ่าน RPC `save_logic_answer` คำตอบล่าสุดก่อนหมดเวลาคือคำตอบที่ใช้ — ไม่ต้องกด Submit, ไม่ใช้ Judge0 |
+| กันการเดาคำตอบ | คะแนนของโจทย์ประเภทนี้นักศึกษาเห็น **หลัง session จบแล้วเท่านั้น** (และต้องเปิด "แสดงคะแนนให้นักศึกษา") จึงลองตอบซ้ำเพื่อหาคำตอบระหว่างสอบไม่ได้ |
+| อาจารย์ | หน้า preview มีปุ่ม **ตรวจคำตอบ (ทดลอง)** ใช้เฉลยจริงแต่ไม่บันทึก, หน้ารายละเอียดคำตอบแสดงคำตอบนักศึกษาเทียบเฉลย (สีเขียว/แดง), ปุ่ม "ตรวจใหม่" ใช้ได้กับโจทย์ประเภทนี้ด้วย (`regrade_logic_submission`), การ duplicate การสอบคัดลอกเฉลยด้วย |
+| การเผยแพร่ | การสอบที่มีแต่โจทย์ประเภทนี้ไม่ต้องเลือกภาษาและไม่ต้องมี test case แต่ทุกข้อต้องมีเฉลย (`question_without_answer_key`) |
+| Tests | Unit 112 tests, database 118 tests (เพิ่ม 21), browser E2E `npm run test:e2e:logic` 17 checks |
+
 ## 2. ความต้องการของระบบ
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
@@ -117,6 +134,7 @@ npm run dev                 # http://localhost:3000
    - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่ม `20261211000100_course_exam_management.sql` แล้วตามด้วย `20261211000200_student_exam_session.sql`
    - **อัปเกรดจาก Phase 2** (รัน migration 1–6 ไปแล้ว): รันเพิ่ม `20261211000200_student_exam_session.sql` แล้วตามด้วย `20261211000300_judge0_grading.sql`
    - **อัปเกรดจาก Phase 3** (รัน migration 1–7 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000300_judge0_grading.sql` ไฟล์เดียว
+   - **เพิ่มโจทย์วัด logic** (รัน migration 1–8 ไปแล้ว): รันเพิ่ม `20261212000100_logic_questions.sql` ไฟล์เดียว
    - ทุกไฟล์ migration ไม่แก้หรือลบข้อมูล และรันซ้ำได้
 5. **Project Settings → API Keys**: คัดลอก Project URL, Publishable key, Secret key ใส่ `.env.local` (หรือ Vercel env)
 6. **Data API settings**: ตรวจว่า exposed schemas เป็น `public` (และ `graphql_public`) เท่านั้น — **ห้ามเพิ่ม `private`**
@@ -176,6 +194,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `20261211000100_course_exam_management.sql` | **Phase 2**: policy รายวิชา (อาจารย์ที่ถูกถอดออกมองไม่เห็นอีก), trigger ตรวจสถานะ/ความพร้อมก่อนเผยแพร่, ล็อกโจทย์เมื่อมีคนเริ่มสอบ, RPC `reorder_exam_questions`, `duplicate_examination`, `examination_publish_problems`, `examination_is_locked` + grants (รวม `service_role`) |
 | `20261211000200_student_exam_session.sql` | **Phase 3**: RPC `start_examination_session` (เริ่ม/กลับมาทำต่อ, ตรวจสิทธิ์และเวลาใน database, บันทึก activity log), `examination_server_time` (นาฬิกา database สำหรับตัวนับเวลา) + grants (รวม `service_role`) |
 | `20261211000300_judge0_grading.sql` | **Phase 4**: RPC `examination_can_run` (ตรวจ session ก่อนรันโค้ด), `submit_answer` (สร้าง submission + บันทึกคำตอบ, กันส่งซ้อน), `record_submission_grading` (**service_role เท่านั้น**: บันทึกผลราย test case และคิดคะแนนใน database), `examination_submission_summary` (สิ่งที่นักศึกษาเห็น: ไม่มีคะแนนจนกว่าอาจารย์เปิด ไม่มี hidden test case) + grants (รวม `service_role`) |
+| `20261212000100_logic_questions.sql` | โจทย์วัด logic: `question_type`, `content`, ตาราง `question_answer_keys` (อาจารย์เท่านั้น), คอลัมน์ `answer` / `logic_feedback`, ฟังก์ชันตรวจ `private.grade_logic_answer`, RPC `save_logic_answer`, `preview_logic_answer`, `regrade_logic_submission` (service_role), ปรับ `exam_publish_problems`, `examination_submission_summary`, `duplicate_examination` |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -218,6 +237,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `npm run test:e2e:phase2` | browser test Phase 2: รายวิชา, นำเข้า Excel, การสอบ, โจทย์, test case (รันซ้ำได้) |
 | `npm run test:e2e:phase3` | browser test Phase 3: เริ่มสอบ, Monaco, บันทึก/กลับมาทำต่อ, ตัวนับเวลา (รวมนาฬิกาเครื่องผิด), หมดเวลา, preview ของอาจารย์ (ต้องใช้ Supabase local + seed) |
 | `npm run test:e2e:phase4` | browser test Phase 4: Run Code, input เอง, syntax error, TLE, Submit + คะแนน, hidden test case ไม่หลุดถึงเบราว์เซอร์, หน้าอาจารย์, ตรวจใหม่ (ต้องมี Judge0 ใน `JUDGE0_URL`; ตั้ง `E2E_JUDGE0_CONTAINER=<ชื่อ container>` เพื่อทดสอบกรณี Judge0 ล่มด้วย) |
+| `npm run test:e2e:logic` | browser test โจทย์วัด logic: อาจารย์สร้าง 4 ประเภทผ่านฟอร์ม, ตรวจทดลองใน preview, นักศึกษาตอบแล้ว database ตรวจ, หน้าเฉลยของอาจารย์ (ต้องใช้ Supabase local + seed) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |
