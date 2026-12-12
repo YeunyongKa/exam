@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { VerdictBadge } from "@/components/exam/judge-panel";
 import { submissionStatusLabel } from "@/lib/exam/judge-types";
 import { RegradeOneButton } from "../regrade-buttons";
+import { LogicReview } from "@/components/exam/logic-review";
+import { isLogicType } from "@/lib/exam/logic";
 
 export const metadata = { title: "Submission" };
 export const maxDuration = 60;
@@ -43,9 +45,9 @@ export default async function SubmissionPage({
   const { data: sub } = await supabase
     .from("submissions")
     .select(
-      `id, session_id, question_id, language_key, source_code, status, submitted_at, graded_at,
+      `id, session_id, question_id, language_key, source_code, answer, logic_feedback, status, submitted_at, graded_at,
        max_score, auto_score, manual_score, final_score, passed_count, total_count,
-       question:examination_questions (position, title),
+       question:examination_questions (position, title, question_type, content),
        session:examination_sessions (examination_id, student:profiles (full_name, student_id)),
        language:programming_languages (name),
        grading_results (test_case_id, test_case_was_hidden, verdict, points_awarded, stdout, stderr,
@@ -61,6 +63,11 @@ export default async function SubmissionPage({
     .select("id", { count: "exact", head: true })
     .eq("session_id", sub.session_id)
     .eq("question_id", sub.question_id);
+
+  const logicType = sub.question && isLogicType(sub.question.question_type) ? sub.question.question_type : null;
+  const { data: key } = logicType
+    ? await supabase.from("question_answer_keys").select("answer_key").eq("question_id", sub.question_id).maybeSingle()
+    : { data: null };
 
   const results = [...sub.grading_results].sort(
     (a, b) => (a.test_case?.position ?? 0) - (b.test_case?.position ?? 0),
@@ -83,7 +90,8 @@ export default async function SubmissionPage({
             {t(L.detailTitle, { name: student?.full_name ?? "–", n: sub.question?.position ?? "?" })}
           </h1>
           <p className="text-sm text-slate-600">
-            {student?.student_id} · {sub.question?.title} · {L.language}: {sub.language?.name ?? sub.language_key}
+            {student?.student_id} · {sub.question?.title} ·{" "}
+            {logicType ? dict.logic.typeShort[logicType] : `${L.language}: ${sub.language?.name ?? sub.language_key}`}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
             <Badge tone={sub.status === "graded" ? "green" : sub.status === "error" ? "red" : "slate"}>
@@ -115,6 +123,22 @@ export default async function SubmissionPage({
         </Card>
       </div>
 
+      {logicType ? (
+        <Card>
+          <CardHeader title={dict.logic.studentAnswer} />
+          <div className="p-5" data-testid="logic-review">
+            <LogicReview
+              type={logicType}
+              content={sub.question?.content}
+              answerKey={key?.answer_key}
+              answer={sub.answer}
+              feedback={sub.logic_feedback}
+              L={dict.logic}
+            />
+          </div>
+        </Card>
+      ) : (
+      <>
       <Card>
         <CardHeader title={L.sourceCode} />
         <pre className="max-h-[32rem] overflow-auto bg-slate-900 p-4 font-mono text-xs text-slate-100" data-testid="source-code">
@@ -170,6 +194,8 @@ export default async function SubmissionPage({
           ))}
         </ul>
       </Card>
+      </>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { LanguageOption } from "@/lib/exam/workspace";
+import { isLogicType, parseContent } from "@/lib/exam/logic";
 import type { WorkspaceQuestion } from "@/components/exam/exam-workspace";
 
 /**
@@ -21,6 +22,7 @@ export async function loadWorkspaceExam(examId: string) {
        ),
        examination_questions (
          id, position, title, description, max_score, time_limit_ms, memory_limit_kb, starter_code,
+         question_type, content,
          test_cases (position, input, expected_output, is_hidden)
        )`,
     )
@@ -50,6 +52,8 @@ export async function loadWorkspaceExam(examId: string) {
         .filter((tc) => !tc.is_hidden)
         .sort((a, b) => a.position - b.position)
         .map((tc) => ({ input: tc.input, output: tc.expected_output })),
+      type: q.question_type,
+      content: isLogicType(q.question_type) ? parseContent(q.question_type, q.content) : null,
     }));
 
   const { data: serverNow } = await supabase.rpc("examination_server_time");

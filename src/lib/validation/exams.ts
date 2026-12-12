@@ -170,3 +170,48 @@ export function testCaseFormValues(formData: FormData) {
     note: text("note"),
   };
 }
+
+// Code-logic questions (graded without running code) -------------------------
+export const LOGIC_QUESTION_TYPES = ["parsons", "fill_blank", "predict_output", "find_bug"] as const;
+
+export const logicQuestionSchema = z.object({
+  questionType: z.enum(LOGIC_QUESTION_TYPES),
+  title: z.string().trim().min(1, "required").max(200, "too_long"),
+  description: z.string().max(50000, "too_long"),
+  maxScore: z.coerce.number("invalid_number").min(0, "invalid_number").max(999999, "invalid_number")
+    .refine((n) => Math.round(n * 100) === n * 100, "invalid_number"),
+  scoringMode: z.enum(SCORING_MODES),
+  comparisonMode: z.enum(COMPARISON_MODES),
+  /** Display name of the code's language, e.g. "Python 3". */
+  language: z.string().trim().max(40, "too_long"),
+  source: z.string().max(20000, "too_long"),
+  parsonsIndent: checkbox,
+  ignoreCase: checkbox,
+  ignoreWhitespace: checkbox,
+  expectedOutput: z.string().max(20000, "too_long"),
+  altOutput: z.string().max(20000, "too_long"),
+  bugLines: z.string().max(500, "too_long"),
+  revealBugCount: checkbox,
+});
+export type LogicQuestionInput = z.infer<typeof logicQuestionSchema>;
+
+export function logicQuestionFormValues(formData: FormData) {
+  const text = (k: string) => String(formData.get(k) ?? "").replace(/\r\n/g, "\n");
+  return {
+    questionType: formData.get("questionType"),
+    title: text("title"),
+    description: text("description"),
+    maxScore: formData.get("maxScore"),
+    scoringMode: formData.get("scoringMode"),
+    comparisonMode: formData.get("comparisonMode") || "trim_trailing",
+    language: text("language"),
+    source: text("source"),
+    parsonsIndent: formData.get("parsonsIndent"),
+    ignoreCase: formData.get("ignoreCase"),
+    ignoreWhitespace: formData.get("ignoreWhitespace"),
+    expectedOutput: text("expectedOutput"),
+    altOutput: text("altOutput"),
+    bugLines: text("bugLines"),
+    revealBugCount: formData.get("revealBugCount"),
+  };
+}

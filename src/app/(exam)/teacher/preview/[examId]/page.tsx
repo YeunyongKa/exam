@@ -20,7 +20,8 @@ export default async function PreviewExamPage({ params }: PageProps<"/teacher/pr
   const loaded = await loadWorkspaceExam(examId);
   if (!loaded) notFound();
   const { dict, locale } = await getDictionary();
-  if (loaded.questions.length === 0 || loaded.languages.length === 0) {
+  const needsLanguage = loaded.questions.some((q) => q.type === "code");
+  if (loaded.questions.length === 0 || (needsLanguage && loaded.languages.length === 0)) {
     return (
       <main className="mx-auto max-w-xl p-8 text-sm text-slate-700">
         <p>{dict.publishProblems[loaded.questions.length === 0 ? "no_questions" : "no_languages"]}</p>
@@ -42,6 +43,7 @@ export default async function PreviewExamPage({ params }: PageProps<"/teacher/pr
       locale={locale}
       labels={dict.examWorkspace}
       judgeLabels={dict.judge}
+      logicLabels={dict.logic}
       errors={dict.errors}
     />
   );

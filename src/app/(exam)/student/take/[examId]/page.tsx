@@ -35,13 +35,14 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
 
   const { data: answerRows } = await supabase
     .from("student_answers")
-    .select("question_id, language_key, source_code, revision, saved_at")
+    .select("question_id, language_key, source_code, answer, revision, saved_at")
     .eq("session_id", session.id);
   const answers: Record<string, SavedAnswer> = {};
   for (const a of answerRows ?? []) {
     answers[a.question_id] = {
       languageKey: a.language_key,
       sourceCode: a.source_code,
+      answer: a.answer,
       revision: a.revision,
       savedAt: a.saved_at,
     };
@@ -70,6 +71,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       locale={locale}
       labels={dict.examWorkspace}
       judgeLabels={dict.judge}
+      logicLabels={dict.logic}
       errors={dict.errors}
       submissions={submissions}
     />

@@ -140,20 +140,39 @@ export async function gradeSubmission(submissionId: string): Promise<GradeOutcom
   const admin = createAdminClient();
   const { data: sub, error } = await admin
     .from("submissions")
-    .select("id, question_id, language_key, source_code")
+    .select("id, question_id, language_key, source_code, answer")
     .eq("id", submissionId)
     .maybeSingle();
   if (error || !sub) return { ok: false, status: "error", reason: "not_found" };
+
+  // Code-logic questions are graded by the database, without Judge0.
+  if (sub.answer !== null || sub.language_key === null) {
+    const { data: graded, error: logicErr } = await admin.rpc("regrade_logic_submission", {
+      p_submission_id: submissionId,
+    });
+    if (logicErr || !graded) {
+      console.error("[gradeSubmission] logic", submissionId, logicErr?.message);
+      return { ok: false, status: "error", reason: "server" };
+    }
+    return {
+      ok: true,
+      status: "graded",
+      score: Number(graded.auto_score ?? 0),
+      passed: graded.passed_count,
+      total: graded.total_count,
+    };
+  }
+  const languageKey = sub.language_key;
 
   await admin.from("submissions").update({ status: "grading" }).eq("id", submissionId);
 
   try {
     const question = await loadQuestionSpec(admin, sub.question_id);
-    const languageId = await judge0LanguageId(admin, sub.language_key);
+    const languageId = await judge0LanguageId(admin, languageKey);
     if (!question || languageId === null) throw new Error("question or language missing");
     const cases = await loadCases(admin, sub.question_id, false);
     const results = await runAgainst(
-      { languageKey: sub.language_key, languageId, sourceCode: sub.source_code },
+      { languageKey, languageId, sourceCode: sub.source_code },
       question,
       cases,
     );
