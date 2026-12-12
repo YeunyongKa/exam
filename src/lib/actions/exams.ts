@@ -252,6 +252,10 @@ export async function saveLogicQuestion(_prev: FormState, formData: FormData): P
     expectedOutputs: [v.expectedOutput, v.altOutput],
     bugLines,
     revealBugCount: v.revealBugCount,
+    options: v.options,
+    correctOptions: v.correctOptions,
+    multipleAnswers: v.multipleAnswers,
+    shuffleOptions: v.shuffleOptions,
   });
   if (!built.ok) return { fields: { [built.field]: built.error } };
 

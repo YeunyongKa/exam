@@ -172,7 +172,7 @@ export function testCaseFormValues(formData: FormData) {
 }
 
 // Code-logic questions (graded without running code) -------------------------
-export const LOGIC_QUESTION_TYPES = ["parsons", "fill_blank", "predict_output", "find_bug"] as const;
+export const LOGIC_QUESTION_TYPES = ["multiple_choice", "parsons", "fill_blank", "predict_output", "find_bug"] as const;
 
 export const logicQuestionSchema = z.object({
   questionType: z.enum(LOGIC_QUESTION_TYPES),
@@ -192,6 +192,10 @@ export const logicQuestionSchema = z.object({
   altOutput: z.string().max(20000, "too_long"),
   bugLines: z.string().max(500, "too_long"),
   revealBugCount: checkbox,
+  options: z.array(z.string().max(2000, "too_long")).max(10, "choice_too_many_options"),
+  correctOptions: z.array(z.coerce.number().int().min(0).max(9)).max(10),
+  multipleAnswers: checkbox,
+  shuffleOptions: checkbox,
 });
 export type LogicQuestionInput = z.infer<typeof logicQuestionSchema>;
 
@@ -213,5 +217,9 @@ export function logicQuestionFormValues(formData: FormData) {
     altOutput: text("altOutput"),
     bugLines: text("bugLines"),
     revealBugCount: formData.get("revealBugCount"),
+    options: formData.getAll("optionText").map((v) => String(v).replace(/\r\n/g, "\n")),
+    correctOptions: formData.getAll("optionCorrect").map(String),
+    multipleAnswers: formData.get("multipleAnswers"),
+    shuffleOptions: formData.get("shuffleOptions"),
   };
 }

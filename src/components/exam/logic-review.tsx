@@ -33,6 +33,33 @@ export function LogicReview({
   const f = feedback && typeof feedback === "object" ? (feedback as Record<string, unknown>) : {};
 
   switch (content.type) {
+    case "multiple_choice": {
+      const a = answer as { selected: string[] };
+      const correct = Array.isArray(key.correct) ? (key.correct as string[]) : [];
+      return (
+        <div className="space-y-2">
+          <ul className="space-y-1">
+            {content.options.map((o, i) => {
+              const picked = a.selected.includes(o.id);
+              const right = correct.includes(o.id);
+              const tone = picked && right ? ok : picked ? bad : right ? "bg-amber-50 text-amber-900" : "bg-white";
+              return (
+                <li key={o.id} className={`flex items-start gap-2 rounded border border-slate-200 px-2 py-1 text-sm ${tone}`}>
+                  <span className="w-12 shrink-0 font-medium">
+                    {picked ? "●" : "○"} {String.fromCharCode(65 + i)}.
+                  </span>
+                  <span className="min-w-0 flex-1 font-mono text-xs whitespace-pre-wrap">{o.text}</span>
+                  {right ? <span className="shrink-0 text-xs font-medium text-emerald-700">✓ {L.answerKey}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+          {typeof f.wrong_options === "number" && f.wrong_options > 0 ? (
+            <p className="text-sm text-slate-700">{t(L.wrongOptions, { n: f.wrong_options })}</p>
+          ) : null}
+        </div>
+      );
+    }
     case "parsons": {
       const a = answer as { order: number[]; indent: number[] };
       const order = Array.isArray(key.order) ? (key.order as string[]) : [];

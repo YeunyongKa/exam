@@ -1,7 +1,7 @@
 -- =============================================================================
--- Migration 10: student roster import from reg.up.ac.th, and password resets
+-- Migration 12: student roster import from reg.up.ac.th, and password resets
 --
--- Run this AFTER migration 9 (20261212000100_logic_questions.sql). It only adds
+-- Run this AFTER migration 11 (20261212000300_multiple_choice.sql). It only adds
 -- two columns with defaults and replaces one trigger function; it does not
 -- change or delete existing data, and it is safe to run more than once.
 --

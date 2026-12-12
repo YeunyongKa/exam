@@ -1,5 +1,5 @@
 /**
- * Roster import columns (migration 10) against a LOCAL Supabase stack:
+ * Roster import columns (migration 12) against a LOCAL Supabase stack:
  * full_name_en and must_change_password are readable by the user and by staff,
  * but only the server (service role) can change them.
  */

@@ -60,13 +60,13 @@ try {
 
   async function createQuestion(type, fill) {
     await page.goto(`${BASE}/teacher/exams/${examId}/questions/new?type=${type}`);
-    await page.waitForSelector('[data-testid=logic-source]');
+    await page.waitForSelector('#title');
     await page.waitForLoadState('networkidle');
     await page.fill('#title', `Q ${type}`);
     await fill();
     await Promise.all([
       page.waitForURL(new RegExp(`/questions/[0-9a-f-]{36}$`), { timeout: 15000 }),
-      page.click('form:has([data-testid=logic-source]) button[type=submit]'),
+      page.click('form:has(#title) button[type=submit]'),
     ]);
     return page.url().split('/').pop();
   }
@@ -77,7 +77,7 @@ try {
   await page.waitForLoadState('networkidle');
   await page.fill('#title', 'bad');
   await page.fill('[data-testid=logic-source]', 'for i in range(n):');
-  await page.click('form:has([data-testid=logic-source]) button[type=submit]');
+  await page.click('form:has(#title) button[type=submit]');
   await page.waitForSelector('#source-error');
   check('fill-in without blanks shows an error', (await page.textContent('#source-error')).includes('{{'));
 
@@ -98,10 +98,35 @@ try {
     check('clicking preview lines fills the bug list', (await page.inputValue('[data-testid=bug-lines]')) === '3, 5');
   });
   await page.screenshot({ path: join(shots, 'logic-teacher-findbug.png'), fullPage: true });
-  check('four questions created', [qFill, qParsons, qPredict, qBug].every((x) => /^[0-9a-f-]{36}$/.test(x)));
 
-  const keys = must(await db.from('question_answer_keys').select('question_id, answer_key').in('question_id', [qFill, qParsons, qPredict, qBug]));
-  check('answer keys stored', keys.length === 4);
+  // Multiple choice: two right answers while single-answer is an error, then several answers allowed.
+  await page.goto(`${BASE}/teacher/exams/${examId}/questions/new?type=multiple_choice`);
+  await page.waitForSelector('[data-testid=choice-editor]');
+  await page.waitForLoadState('networkidle');
+  await page.fill('#title', 'bad mc');
+  await page.fill('[data-testid=option-text-0]', 'x');
+  await page.click('form:has(#title) button[type=submit]');
+  await page.waitForSelector('#options-error');
+  check('multiple choice needs a correct option', (await page.textContent('#options-error')).length > 0);
+  const qChoice = await createQuestion('multiple_choice', async () => {
+    await page.fill('#description', 'ข้อใดเป็นชนิดข้อมูลตัวเลขใน Python');
+    await page.check('input[name=multipleAnswers]');
+    await page.fill('[data-testid=option-text-0]', 'int');
+    await page.fill('[data-testid=option-text-1]', 'str');
+    await page.fill('[data-testid=option-text-2]', 'float');
+    await page.fill('[data-testid=option-text-3]', 'list');
+    await page.click('[data-testid=add-option]');
+    await page.fill('[data-testid=option-text-4]', 'complex');
+    await page.check('[data-testid=option-correct-0]');
+    await page.check('[data-testid=option-correct-2]');
+    await page.check('[data-testid=option-correct-4]');
+  });
+  await page.screenshot({ path: join(shots, 'logic-teacher-choice.png'), fullPage: true });
+  check('five questions created', [qFill, qParsons, qPredict, qBug, qChoice].every((x) => /^[0-9a-f-]{36}$/.test(x)));
+
+  const keys = must(await db.from('question_answer_keys').select('question_id, answer_key').in('question_id', [qFill, qParsons, qPredict, qBug, qChoice]));
+  check('answer keys stored', keys.length === 5);
+  check('choice key', JSON.stringify(keys.find((k) => k.question_id === qChoice)?.answer_key) === '{"correct":["a","c","e"]}');
   const qs = must(await db.from('examination_questions').select('id, question_type, content').eq('examination_id', examId));
   const fillContent = qs.find((x) => x.id === qFill).content;
   check('student content of fill-in has no answers', !JSON.stringify(fillContent).includes('a[i] > max'));
@@ -186,6 +211,20 @@ try {
   await waitSaved();
   check('find bug: both lines found', Number((await sub(qBug))?.auto_score) === 10, JSON.stringify(await sub(qBug)));
   await page.screenshot({ path: join(shots, 'logic-student-findbug.png') });
+
+  // Q5 multiple choice (several answers): two right, one wrong = 1/3 of 10.
+  await page.click('[data-testid=nav-q5]');
+  await page.waitForSelector('[data-testid=choice-list]');
+  await page.click('[data-testid=choice-a]');
+  await page.click('[data-testid=choice-c]');
+  await page.click('[data-testid=choice-b]');
+  await waitSaved();
+  check('multiple choice partial', Number((await sub(qChoice))?.auto_score) === 3.33, JSON.stringify(await sub(qChoice)));
+  await page.click('[data-testid=choice-b]');
+  await page.click('[data-testid=choice-e]');
+  await waitSaved();
+  check('multiple choice full', Number((await sub(qChoice))?.auto_score) === 10, JSON.stringify(await sub(qChoice)));
+  await page.screenshot({ path: join(shots, 'logic-student-choice.png') });
 
   // Reload: answers come back.
   await page.reload();

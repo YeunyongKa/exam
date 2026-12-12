@@ -13,6 +13,8 @@ import {
   setIndent,
   toggleLine,
   authoringFromStored,
+  optionOrder,
+  toggleOption,
   type LogicAuthoring,
 } from "@/lib/exam/logic";
 
@@ -154,5 +156,64 @@ describe("stored answers and editing", () => {
 
   it("codeLines trims blank edges and trailing spaces", () => {
     expect(codeLines("\n a  \r\nb\n\n")).toEqual([" a", "b"]);
+  });
+});
+
+describe("multiple choice", () => {
+  const mc = (o: Partial<LogicAuthoring>) =>
+    buildLogicQuestion({ ...base, type: "multiple_choice", options: ["1", "2", "", "3"], correctOptions: [1], ...o });
+
+  it("keeps non-empty options with ids and hides the answer", () => {
+    const r = mc({ shuffleOptions: true });
+    expect(r).toMatchObject({
+      ok: true,
+      content: { options: [{ id: "a", text: "1" }, { id: "b", text: "2" }, { id: "c", text: "3" }], multiple: false, shuffle: true },
+      answerKey: { correct: ["b"] },
+    });
+    if (r.ok) expect(JSON.stringify(r.content)).not.toContain("correct");
+  });
+
+  it("maps correct options across dropped empty ones", () => {
+    expect(mc({ correctOptions: [3] })).toMatchObject({ answerKey: { correct: ["c"] } });
+  });
+
+  it("validates options", () => {
+    expect(mc({ options: ["only"], correctOptions: [0] })).toMatchObject({ error: "choice_need_two_options" });
+    expect(mc({ correctOptions: [] })).toMatchObject({ error: "choice_no_correct" });
+    expect(mc({ correctOptions: [0, 1] })).toMatchObject({ error: "choice_single_needs_one" });
+    expect(mc({ correctOptions: [0, 1], multipleAnswers: true })).toMatchObject({ ok: true, answerKey: { correct: ["a", "b"] } });
+    expect(mc({ options: ["x", " x "], correctOptions: [0] })).toMatchObject({ error: "choice_duplicate_options" });
+  });
+
+  it("shuffles the same way for the same student, differently across students", () => {
+    const r = mc({ options: ["a", "b", "c", "d", "e", "f"], correctOptions: [0], shuffleOptions: true });
+    if (!r.ok) throw new Error();
+    const c = parseContent("multiple_choice", r.content);
+    if (c.type !== "multiple_choice") throw new Error();
+    const one = optionOrder(c, "s1:q").map((o) => o.id);
+    expect(optionOrder(c, "s1:q").map((o) => o.id)).toEqual(one);
+    const others = ["s2:q", "s3:q", "s4:q", "s5:q"].map((s) => optionOrder(c, s).map((o) => o.id).join(""));
+    expect(others.some((o) => o !== one.join(""))).toBe(true);
+    expect([...one].sort()).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(optionOrder({ ...c, shuffle: false }, "s1:q").map((o) => o.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("toggles options and coerces saved answers", () => {
+    expect(toggleOption({ selected: ["a"] }, "b", false)).toEqual({ selected: ["b"] });
+    expect(toggleOption({ selected: ["c"] }, "a", true)).toEqual({ selected: ["a", "c"] });
+    expect(toggleOption({ selected: ["a", "c"] }, "a", true)).toEqual({ selected: ["c"] });
+    const c = parseContent("multiple_choice", { options: [{ id: "a", text: "1" }, { id: "b", text: "2" }], multiple: false });
+    expect(coerceAnswer(c, { selected: ["b", "a", "z"] })).toEqual({ selected: ["b"] });
+  });
+
+  it("rebuilds the edit form", () => {
+    const r = mc({ correctOptions: [3], multipleAnswers: false, shuffleOptions: true });
+    if (!r.ok) throw new Error();
+    expect(authoringFromStored("multiple_choice", r.content, r.answerKey)).toMatchObject({
+      options: ["1", "2", "3"],
+      correctOptions: [2],
+      shuffleOptions: true,
+      multipleAnswers: false,
+    });
   });
 });
