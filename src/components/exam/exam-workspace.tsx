@@ -50,6 +50,8 @@ import { APP_TIME_ZONE } from "@/lib/datetime";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor, type CodeEditorHandle, type EditorTheme } from "./code-editor";
 import { LogicAnswerArea } from "./logic-pane";
+import { useProctor } from "./proctor";
+import { EMPTY_COUNTS, exitFullscreen, type ActivityCounts, type ProctorRules } from "@/lib/exam/proctoring";
 import {
   coerceAnswer,
   emptyAnswer,
@@ -104,6 +106,19 @@ export type WorkspaceProps = {
   errors: Record<string, string>;
   /** Final submission of each question, as the student may see it. */
   submissions?: Record<string, SubmissionView>;
+  /** Examination rules and the counters so far (exam mode only). */
+  proctor?: { rules: ProctorRules; counts: ActivityCounts };
+  proctorLabels: Dictionary["proctor"];
+};
+
+const NO_RULES: ProctorRules = {
+  requireFullscreen: false,
+  maxTabSwitchWarnings: 0,
+  maxFullscreenExits: 0,
+  allowCopyPaste: true,
+  allowRightClick: true,
+  allowLeavePage: true,
+  showWarnings: false,
 };
 
 type JudgeBusy = "run" | "all" | "submit" | null;
@@ -240,6 +255,20 @@ export function ExamWorkspace(props: WorkspaceProps) {
     canSaveRef.current = canSave;
   }, [canSave]);
 
+  // --- Behaviour log, tab-switch warnings, fullscreen, copy/paste rules ---
+  const proctor = useProctor({
+    enabled: mode === "exam" && !expired && !finishing && Boolean(props.proctor),
+    sessionId: session?.id ?? null,
+    rules: props.proctor?.rules ?? NO_RULES,
+    initialCounts: props.proctor?.counts ?? EMPTY_COUNTS,
+    questionId: question?.id,
+    labels: props.proctorLabels,
+  });
+  // Time is up: the rules no longer apply, so give the screen back.
+  useEffect(() => {
+    if (expired) void exitFullscreen(document);
+  }, [expired]);
+
   // --- Saving ---
   const inFlight = useRef<Record<string, boolean>>({});
   const again = useRef<Record<string, boolean>>({});
@@ -368,6 +397,8 @@ export function ExamWorkspace(props: WorkspaceProps) {
       setFinishing(false);
       return;
     }
+    // The behaviour log is only accepted while the session is running.
+    await proctor.flush();
     let result: Awaited<ReturnType<typeof finishExam>>;
     try {
       result = await finishExam({ sessionId: session.id });
@@ -380,6 +411,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
       return;
     }
     canSaveRef.current = false;
+    void exitFullscreen(document);
     router.replace(`${props.exitHref}?submitted=1`);
     router.refresh();
   };
@@ -490,6 +522,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
 
   return (
     <div className="flex h-dvh flex-col bg-slate-100">
+      {proctor.overlay}
       {/* Header: exam, student, timer, save status */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 bg-white px-4 py-2">
         <Link
@@ -513,6 +546,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
           <p className="text-sm font-medium">{props.student.name}</p>
           {props.student.code ? <p className="text-xs text-slate-500">{props.student.code}</p> : null}
         </div>
+        {proctor.chip}
         {mode === "exam" && session ? (
           <div
             className={`flex items-center gap-2 rounded-md px-3 py-1.5 font-mono text-lg font-semibold tabular-nums ${timerClass}`}
@@ -582,6 +616,8 @@ export function ExamWorkspace(props: WorkspaceProps) {
           {L.timeUpNote}
         </p>
       ) : null}
+
+      {proctor.unsupportedNote}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Question navigation */}

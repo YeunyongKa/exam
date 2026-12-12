@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Eye, Lock, Pencil, Plus, Trash2, ShieldAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -91,6 +91,12 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
             <Link href={`/teacher/exams/${examId}/submissions`} className={buttonClass("secondary")} data-testid="submissions-link">
               <ClipboardCheck className="size-4" aria-hidden />
               {dict.judge.submissionsLink}
+            </Link>
+          ) : null}
+          {exam.status !== "draft" ? (
+            <Link href={`/teacher/exams/${examId}/monitor`} className={buttonClass("secondary")} data-testid="monitor-link">
+              <ShieldAlert className="size-4" aria-hidden />
+              {dict.monitor.link}
             </Link>
           ) : null}
           {actions.map((a) => (

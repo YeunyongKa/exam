@@ -39,4 +39,6 @@ export const LIMITS = {
   codeRun: { limit: 20, windowSeconds: 60 },
   submit: { limit: 10, windowSeconds: 60 },
   regrade: { limit: 20, windowSeconds: 60 },
+  // Behaviour log batches from the examination page (Phase 6).
+  activity: { limit: 120, windowSeconds: 60 },
 } as const;

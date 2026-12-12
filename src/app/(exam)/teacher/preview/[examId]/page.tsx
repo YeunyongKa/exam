@@ -45,6 +45,7 @@ export default async function PreviewExamPage({ params }: PageProps<"/teacher/pr
       judgeLabels={dict.judge}
       logicLabels={dict.logic}
       errors={dict.errors}
+      proctorLabels={dict.proctor}
     />
   );
 }
