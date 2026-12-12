@@ -41,6 +41,8 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
     fill: crypto.randomUUID(),
     predict: crypto.randomUUID(),
     bug: crypto.randomUUID(),
+    single: crypto.randomUUID(),
+    many: crypto.randomUUID(),
   };
   const parsons = build({ type: "parsons", source: "total = 0\nfor i in range(3):\n    total += i\nprint(total)" });
   const parsonsLines = parsons.lines;
@@ -76,11 +78,16 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
     const predict = build({ type: "predict_output", source: "for i in range(3):\n    print(i * 2)", expectedOutputs: ["0\n2\n4"] });
     const bug = build({ type: "find_bug", source: "a = 1\nb = 2\nif a = b:\n    print('x')\nprint(a+c)", bugLines: [3, 5] });
 
+    const single = build({ type: "multiple_choice", options: ["O(1)", "O(n)", "O(n^2)"], correctOptions: [1], shuffleOptions: true });
+    const many = build({ type: "multiple_choice", options: ["int", "float", "loop", "str"], correctOptions: [0, 1, 3], multipleAnswers: true });
+
     const { error: e2 } = await teacher.from("examination_questions").insert([
       { id: q.parsons, examination_id: examId, position: 1, title: "Order", max_score: 10, question_type: "parsons", content: parsons.content, scoring_mode: "partial" },
       { id: q.fill, examination_id: examId, position: 2, title: "Fill", max_score: 10, question_type: "fill_blank", content: fill.content, scoring_mode: "partial" },
       { id: q.predict, examination_id: examId, position: 3, title: "Predict", max_score: 6, question_type: "predict_output", content: predict.content, scoring_mode: "all_or_nothing" },
       { id: q.bug, examination_id: examId, position: 4, title: "Bug", max_score: 10, question_type: "find_bug", content: bug.content, scoring_mode: "partial" },
+      { id: q.single, examination_id: examId, position: 5, title: "Single", max_score: 2, question_type: "multiple_choice", content: single.content, scoring_mode: "partial" },
+      { id: q.many, examination_id: examId, position: 6, title: "Many", max_score: 3, question_type: "multiple_choice", content: many.content, scoring_mode: "partial" },
     ]);
     if (e2) throw e2;
 
@@ -95,6 +102,8 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
       { question_id: q.fill, answer_key: fill.key },
       { question_id: q.predict, answer_key: predict.key },
       { question_id: q.bug, answer_key: bug.key },
+      { question_id: q.single, answer_key: single.key },
+      { question_id: q.many, answer_key: many.key },
     ]);
     if (e3) throw e3;
 
@@ -132,7 +141,7 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
   describe("answer keys", () => {
     it("students can read the question content but never the answer key", async () => {
       const { data: qs } = await student.from("examination_questions").select("id, question_type, content").eq("examination_id", examId);
-      expect(qs).toHaveLength(4);
+      expect(qs).toHaveLength(6);
       const { data: keys } = await student.from("question_answer_keys").select("*");
       expect(keys).toEqual([]);
       const text = JSON.stringify(qs);
@@ -142,7 +151,7 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
     it("only teachers of the course can read keys", async () => {
       const own = await teacher.from("question_answer_keys").select("question_id").in("question_id", Object.values(q));
       const other = await outsider.from("question_answer_keys").select("question_id").in("question_id", Object.values(q));
-      expect(own.data).toHaveLength(4);
+      expect(own.data).toHaveLength(6);
       expect(other.data).toEqual([]);
     });
 
@@ -220,6 +229,24 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
       expect(Number((await finalOf(session2, q.bug)).auto_score)).toBe(5);
     });
 
+    it("multiple choice, one answer: only the correct option scores", async () => {
+      await save(student, session, q.single, { selected: ["b"] });
+      expect(Number((await finalOf(session, q.single)).auto_score)).toBe(2);
+      await save(student2, session2, q.single, { selected: ["a", "b"] });
+      expect(Number((await finalOf(session2, q.single)).auto_score)).toBe(0);
+    });
+
+    it("multiple choice, several answers: wrong picks cancel right ones", async () => {
+      await save(student, session, q.many, { selected: ["a", "b", "d"] });
+      expect(Number((await finalOf(session, q.many)).auto_score)).toBe(3);
+      await save(student2, session2, q.many, { selected: ["a", "b"] });
+      expect(Number((await finalOf(session2, q.many)).auto_score)).toBe(2);
+      await save(student2, session2, q.many, { selected: ["a", "b", "c", "d"] });
+      expect(Number((await finalOf(session2, q.many)).auto_score)).toBe(2);
+      await save(student2, session2, q.many, { selected: ["c"] });
+      expect(Number((await finalOf(session2, q.many)).auto_score)).toBe(0);
+    });
+
     it("rejects answers that are not objects", async () => {
       const { error } = await student.rpc("save_logic_answer", {
         p_session_id: session, p_question_id: q.fill, p_answer: [1, 2] as unknown as Json,
@@ -293,7 +320,9 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
         .select("question_type, question_answer_keys (answer_key)")
         .eq("examination_id", newId!)
         .order("position");
-      expect(qs!.map((x) => x.question_type)).toEqual(["parsons", "fill_blank", "predict_output", "find_bug"]);
+      expect(qs!.map((x) => x.question_type)).toEqual([
+        "parsons", "fill_blank", "predict_output", "find_bug", "multiple_choice", "multiple_choice",
+      ]);
       expect(qs!.every((x) => x.question_answer_keys !== null)).toBe(true);
       await svc.from("examinations").delete().eq("id", newId!);
     });

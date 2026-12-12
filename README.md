@@ -77,7 +77,8 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 
 | ส่วน | รายละเอียด |
 |---|---|
-| ประเภทโจทย์ใหม่ | ตอนเพิ่มโจทย์ เลือกประเภทได้ 5 แบบ: **เขียนโปรแกรม** (แบบเดิม, รันกับ test case), **เรียงบรรทัดโค้ด** (Parsons), **เติมโค้ดในช่องว่าง**, **ทายผลลัพธ์ของโค้ด**, **หาบรรทัดที่ผิด** ประเภทเปลี่ยนไม่ได้หลังสร้าง |
+| ประเภทโจทย์ใหม่ | ตอนเพิ่มโจทย์ เลือกประเภทได้ 6 แบบ: **เขียนโปรแกรม** (แบบเดิม, รันกับ test case), **ปรนัย**, **เรียงบรรทัดโค้ด** (Parsons), **เติมโค้ดในช่องว่าง**, **ทายผลลัพธ์ของโค้ด**, **หาบรรทัดที่ผิด** ประเภทเปลี่ยนไม่ได้หลังสร้าง |
+| ปรนัย | พิมพ์คำถามใน "รายละเอียดโจทย์" (ใส่โค้ดได้), ตัวเลือก 2–10 ข้อ ติ๊กข้อที่ถูก เลือกได้ว่า **ตอบได้ข้อเดียว** หรือ **ตอบได้หลายข้อ** และ **สลับลำดับตัวเลือกให้นักศึกษาแต่ละคน** (ลำดับคงที่สำหรับนักศึกษาคนเดิม) คะแนน: ข้อเดียว = ถูกได้เต็ม; หลายข้อแบบบางส่วน = (เลือกถูก − เลือกผิด) ÷ จำนวนข้อที่ถูก ไม่ต่ำกว่า 0 |
 | เรียงบรรทัดโค้ด | อาจารย์วางโค้ดที่ถูกต้อง ทุกบรรทัดที่ไม่ว่างเป็น 1 ชิ้น ระบบสลับลำดับให้ตอนบันทึก (เลือกแบบที่ห่างจากเฉลยที่สุด) นักศึกษาลากหรือกด ↑ ↓ เลือกได้ว่าให้นักศึกษาจัดย่อหน้าเอง (← →) สำหรับ Python บรรทัดซ้ำกัน เช่น `}` สลับกันได้ไม่ถือว่าผิด |
 | เติมช่องว่าง | อาจารย์ครอบคำตอบด้วย `{{ }}` เช่น `for (int i = 0; {{i < n}}; i++)` รับหลายคำตอบคั่นด้วย `\|\|\|` เช่น `{{i < n \|\|\| i <= n - 1}}` (ใช้ `\|\|` ในคำตอบได้) ตั้งได้ว่าไม่สนช่องว่าง (ค่าเริ่มต้น) และไม่สนตัวพิมพ์เล็ก/ใหญ่ |
 | ทายผลลัพธ์ | โค้ด + ผลลัพธ์ที่ถูก (และผลลัพธ์อื่นที่ยอมรับได้อีก 1 แบบ) เปรียบเทียบด้วยกฎเดียวกับโจทย์เขียนโปรแกรม (ไม่สนช่องว่างท้ายบรรทัด / ตรงทุกตัว / ไม่สนช่องว่าง) + ไม่สนตัวพิมพ์ได้ |
@@ -88,7 +89,7 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 | กันการเดาคำตอบ | คะแนนของโจทย์ประเภทนี้นักศึกษาเห็น **หลัง session จบแล้วเท่านั้น** (และต้องเปิด "แสดงคะแนนให้นักศึกษา") จึงลองตอบซ้ำเพื่อหาคำตอบระหว่างสอบไม่ได้ |
 | อาจารย์ | หน้า preview มีปุ่ม **ตรวจคำตอบ (ทดลอง)** ใช้เฉลยจริงแต่ไม่บันทึก, หน้ารายละเอียดคำตอบแสดงคำตอบนักศึกษาเทียบเฉลย (สีเขียว/แดง), ปุ่ม "ตรวจใหม่" ใช้ได้กับโจทย์ประเภทนี้ด้วย (`regrade_logic_submission`), การ duplicate การสอบคัดลอกเฉลยด้วย |
 | การเผยแพร่ | การสอบที่มีแต่โจทย์ประเภทนี้ไม่ต้องเลือกภาษาและไม่ต้องมี test case แต่ทุกข้อต้องมีเฉลย (`question_without_answer_key`) |
-| Tests | Unit 112 tests, database 118 tests (เพิ่ม 21), browser E2E `npm run test:e2e:logic` 17 checks |
+| Tests | Unit 118 tests, database 120 tests, browser E2E `npm run test:e2e:logic` 21 checks |
 
 ## 2. ความต้องการของระบบ
 
@@ -134,7 +135,8 @@ npm run dev                 # http://localhost:3000
    - **อัปเกรดจาก Phase 1** (รัน migration 1–5 ไปแล้ว): รันเพิ่ม `20261211000100_course_exam_management.sql` แล้วตามด้วย `20261211000200_student_exam_session.sql`
    - **อัปเกรดจาก Phase 2** (รัน migration 1–6 ไปแล้ว): รันเพิ่ม `20261211000200_student_exam_session.sql` แล้วตามด้วย `20261211000300_judge0_grading.sql`
    - **อัปเกรดจาก Phase 3** (รัน migration 1–7 ไปแล้ว): รันเพิ่มเฉพาะ `20261211000300_judge0_grading.sql` ไฟล์เดียว
-   - **เพิ่มโจทย์วัด logic** (รัน migration 1–8 ไปแล้ว): รันเพิ่ม `20261212000100_logic_questions.sql` ไฟล์เดียว
+   - **เพิ่มโจทย์วัด logic** (รัน migration 1–8 ไปแล้ว): รันเพิ่ม `20261212000100_logic_questions.sql`
+   - **เพิ่มโจทย์ปรนัย** (รัน migration 1–9 ไปแล้ว): รันเพิ่ม `20261212000200_multiple_choice_type.sql` แล้วตามด้วย `20261212000300_multiple_choice.sql` (ต้องรันแยกกันตามลำดับ)
    - ทุกไฟล์ migration ไม่แก้หรือลบข้อมูล และรันซ้ำได้
 5. **Project Settings → API Keys**: คัดลอก Project URL, Publishable key, Secret key ใส่ `.env.local` (หรือ Vercel env)
 6. **Data API settings**: ตรวจว่า exposed schemas เป็น `public` (และ `graphql_public`) เท่านั้น — **ห้ามเพิ่ม `private`**
@@ -195,6 +197,8 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `20261211000200_student_exam_session.sql` | **Phase 3**: RPC `start_examination_session` (เริ่ม/กลับมาทำต่อ, ตรวจสิทธิ์และเวลาใน database, บันทึก activity log), `examination_server_time` (นาฬิกา database สำหรับตัวนับเวลา) + grants (รวม `service_role`) |
 | `20261211000300_judge0_grading.sql` | **Phase 4**: RPC `examination_can_run` (ตรวจ session ก่อนรันโค้ด), `submit_answer` (สร้าง submission + บันทึกคำตอบ, กันส่งซ้อน), `record_submission_grading` (**service_role เท่านั้น**: บันทึกผลราย test case และคิดคะแนนใน database), `examination_submission_summary` (สิ่งที่นักศึกษาเห็น: ไม่มีคะแนนจนกว่าอาจารย์เปิด ไม่มี hidden test case) + grants (รวม `service_role`) |
 | `20261212000100_logic_questions.sql` | โจทย์วัด logic: `question_type`, `content`, ตาราง `question_answer_keys` (อาจารย์เท่านั้น), คอลัมน์ `answer` / `logic_feedback`, ฟังก์ชันตรวจ `private.grade_logic_answer`, RPC `save_logic_answer`, `preview_logic_answer`, `regrade_logic_submission` (service_role), ปรับ `exam_publish_problems`, `examination_submission_summary`, `duplicate_examination` |
+| `20261212000200_multiple_choice_type.sql` | เพิ่มค่า `multiple_choice` ใน enum `question_type` (แยกไฟล์เพราะ enum ใหม่ต้อง commit ก่อนใช้) |
+| `20261212000300_multiple_choice.sql` | เพิ่มการตรวจโจทย์ปรนัยใน `private.grade_logic_answer` |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
