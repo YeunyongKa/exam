@@ -9,7 +9,7 @@
  * shapes here must match what that function reads.
  */
 
-export const LOGIC_TYPES = ["parsons", "fill_blank", "predict_output", "find_bug"] as const;
+export const LOGIC_TYPES = ["multiple_choice", "parsons", "fill_blank", "predict_output", "find_bug"] as const;
 export type LogicType = (typeof LOGIC_TYPES)[number];
 export type QuestionType = "code" | LogicType;
 
@@ -20,6 +20,9 @@ export function isLogicType(t: unknown): t is LogicType {
 export const MAX_LOGIC_LINES = 80;
 export const MAX_LOGIC_SOURCE = 20_000;
 export const MAX_BLANKS = 30;
+export const MIN_OPTIONS = 2;
+export const MAX_OPTIONS = 10;
+export const MAX_OPTION_LENGTH = 2000;
 /** Separates accepted answers inside a blank: {{i < n ||| i <= n - 1}} */
 export const BLANK_ALTERNATIVE = "|||";
 
@@ -28,19 +31,23 @@ export type ParsonsContent = { language: string; lines: string[]; indent: boolea
 export type FillBlankContent = { language: string; parts: string[]; widths: number[] };
 export type PredictOutputContent = { language: string; code: string };
 export type FindBugContent = { language: string; lines: string[]; bug_count?: number };
+export type ChoiceOption = { id: string; text: string };
+export type MultipleChoiceContent = { language: string; options: ChoiceOption[]; multiple: boolean; shuffle: boolean };
 
 export type LogicContent =
   | ({ type: "parsons" } & ParsonsContent)
   | ({ type: "fill_blank" } & FillBlankContent)
   | ({ type: "predict_output" } & PredictOutputContent)
-  | ({ type: "find_bug" } & FindBugContent);
+  | ({ type: "find_bug" } & FindBugContent)
+  | ({ type: "multiple_choice" } & MultipleChoiceContent);
 
 // --- Answers ---------------------------------------------------------------------
 export type ParsonsAnswer = { order: number[]; indent: number[] };
 export type FillBlankAnswer = { blanks: string[] };
 export type PredictOutputAnswer = { output: string };
 export type FindBugAnswer = { lines: number[] };
-export type LogicAnswer = ParsonsAnswer | FillBlankAnswer | PredictOutputAnswer | FindBugAnswer;
+export type MultipleChoiceAnswer = { selected: string[] };
+export type LogicAnswer = ParsonsAnswer | FillBlankAnswer | PredictOutputAnswer | FindBugAnswer | MultipleChoiceAnswer;
 
 // --- Teacher input -----------------------------------------------------------------
 export type LogicAuthoring = {
@@ -54,6 +61,11 @@ export type LogicAuthoring = {
   expectedOutputs: string[];
   bugLines: number[];
   revealBugCount: boolean;
+  /** Multiple choice: option texts, indexes of the correct ones, settings. */
+  options?: string[];
+  correctOptions?: number[];
+  multipleAnswers?: boolean;
+  shuffleOptions?: boolean;
 };
 
 export type BuildResult =
@@ -217,9 +229,63 @@ export function buildFindBug(a: LogicAuthoring): BuildResult {
   };
 }
 
+/** Option ids: a, b, c... by position (the key is rebuilt on every save). */
+export function optionId(index: number): string {
+  return String.fromCharCode(97 + index);
+}
+
+/**
+ * Multiple choice: options keep the teacher's order in the stored content;
+ * with `shuffle` each student sees them in their own order (display only,
+ * answers are option ids).
+ */
+export function buildMultipleChoice(a: LogicAuthoring): BuildResult {
+  const texts = (a.options ?? []).map((o) => normalizeNewlines(o).replace(/\s+$/, ""));
+  const kept: { text: string; correct: boolean }[] = [];
+  texts.forEach((text, i) => {
+    if (text.trim() !== "") kept.push({ text, correct: (a.correctOptions ?? []).includes(i) });
+  });
+  if (kept.length < MIN_OPTIONS) return fail("options", "choice_need_two_options");
+  if (kept.length > MAX_OPTIONS) return fail("options", "choice_too_many_options");
+  if (kept.some((o) => o.text.length > MAX_OPTION_LENGTH)) return fail("options", "too_long");
+  if (new Set(kept.map((o) => o.text.trim())).size !== kept.length) return fail("options", "choice_duplicate_options");
+  const correct = kept.flatMap((o, i) => (o.correct ? [optionId(i)] : []));
+  if (correct.length === 0) return fail("options", "choice_no_correct");
+  if (!a.multipleAnswers && correct.length > 1) return fail("options", "choice_single_needs_one");
+  return {
+    ok: true,
+    content: {
+      language: a.language,
+      options: kept.map((o, i) => ({ id: optionId(i), text: o.text })),
+      multiple: Boolean(a.multipleAnswers),
+      shuffle: Boolean(a.shuffleOptions),
+    },
+    answerKey: { correct },
+  };
+}
+
+/** A small deterministic generator, so a student always sees the same order. */
+export function seededRandom(seed: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Display order of the options for one student. */
+export function optionOrder(content: MultipleChoiceContent, seed: string): ChoiceOption[] {
+  return content.shuffle ? shuffled(content.options, seededRandom(seed)) : content.options;
+}
+
 export function buildLogicQuestion(a: LogicAuthoring, random?: () => number): BuildResult {
   if (normalizeNewlines(a.source).length > MAX_LOGIC_SOURCE) return fail("source", "too_long");
   switch (a.type) {
+    case "multiple_choice":
+      return buildMultipleChoice(a);
     case "parsons":
       return buildParsons(a, random);
     case "fill_blank":
@@ -260,6 +326,18 @@ export function authoringFromStored(
     expectedOutputs: Array.isArray(k.outputs) ? k.outputs.filter((o): o is string => typeof o === "string") : [],
     bugLines: nums(k.lines),
     revealBugCount: typeof c.bug_count === "number",
+    ...(type === "multiple_choice"
+      ? (() => {
+          const opts = Array.isArray(c.options) ? (c.options as { id?: unknown; text?: unknown }[]) : [];
+          const correct = Array.isArray(k.correct) ? k.correct : [];
+          return {
+            options: opts.map((o) => str(o?.text)),
+            correctOptions: opts.flatMap((o, i) => (correct.includes(o?.id) ? [i] : [])),
+            multipleAnswers: c.multiple === true,
+            shuffleOptions: c.shuffle === true,
+          };
+        })()
+      : {}),
   };
 }
 
@@ -281,6 +359,15 @@ export function parseContent(type: LogicType, content: unknown): LogicContent {
     }
     case "predict_output":
       return { type, language, code: typeof c.code === "string" ? c.code : "" };
+    case "multiple_choice": {
+      const options = Array.isArray(c.options)
+        ? (c.options as unknown[]).flatMap((o) => {
+            const r = (o && typeof o === "object" ? o : {}) as Record<string, unknown>;
+            return typeof r.id === "string" ? [{ id: r.id, text: typeof r.text === "string" ? r.text : "" }] : [];
+          })
+        : [];
+      return { type, language, options, multiple: c.multiple === true, shuffle: c.shuffle === true };
+    }
     case "find_bug":
       return {
         type,
@@ -302,6 +389,8 @@ export function emptyAnswer(content: LogicContent): LogicAnswer {
       return { output: "" };
     case "find_bug":
       return { lines: [] };
+    case "multiple_choice":
+      return { selected: [] };
   }
 }
 
@@ -331,6 +420,11 @@ export function coerceAnswer(content: LogicContent, saved: unknown): LogicAnswer
     }
     case "predict_output":
       return { output: typeof s.output === "string" ? s.output : "" };
+    case "multiple_choice": {
+      const ids = new Set(content.options.map((o) => o.id));
+      const sel = Array.isArray(s.selected) ? s.selected.filter((x): x is string => typeof x === "string" && ids.has(x)) : [];
+      return { selected: content.multiple ? [...new Set(sel)].sort() : sel.slice(0, 1) };
+    }
     case "find_bug": {
       const lines = Array.isArray(s.lines) ? s.lines : [];
       return {
@@ -368,4 +462,11 @@ export function setIndent(answer: ParsonsAnswer, position: number, delta: number
 export function toggleLine(answer: FindBugAnswer, line: number): FindBugAnswer {
   const has = answer.lines.includes(line);
   return { lines: has ? answer.lines.filter((l) => l !== line) : [...answer.lines, line].sort((a, b) => a - b) };
+}
+
+/** Picks or unpicks an option (one only, unless several answers are allowed). */
+export function toggleOption(answer: MultipleChoiceAnswer, id: string, multiple: boolean): MultipleChoiceAnswer {
+  if (!multiple) return { selected: [id] };
+  const has = answer.selected.includes(id);
+  return { selected: has ? answer.selected.filter((x) => x !== id) : [...answer.selected, id].sort() };
 }

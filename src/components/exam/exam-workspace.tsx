@@ -608,6 +608,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
             fontSize={fontSize}
             labels={props.logicLabels}
             submission={submissions[question.id]}
+            seed={session?.id ?? "preview"}
             preview={previewResult[question.id]}
             onCheck={async () => {
               const qid = question.id;
@@ -1030,6 +1031,7 @@ function LogicSection({
   errors,
   toolbar,
   fontControls,
+  seed,
 }: {
   question: WorkspaceQuestion;
   content: LogicContent;
@@ -1045,6 +1047,7 @@ function LogicSection({
   errors: Record<string, string>;
   toolbar: React.ReactNode;
   fontControls: React.ReactNode;
+  seed: string;
 }) {
   return (
     <section
@@ -1107,6 +1110,7 @@ function LogicSection({
             editable={editable}
             fontSize={fontSize}
             labels={LL}
+            seed={`${seed}:${question.id}`}
           />
         ) : null}
       </div>
