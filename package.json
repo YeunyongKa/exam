@@ -23,7 +23,8 @@
     "postinstall": "node scripts/copy-monaco.mjs",
     "test:e2e:phase3": "node tests/e2e/phase3.mjs",
     "test:e2e:phase4": "node tests/e2e/phase4.mjs",
-    "test:e2e:logic": "node tests/e2e/logic.mjs"
+    "test:e2e:logic": "node tests/e2e/logic.mjs",
+    "test:e2e:roster": "node tests/e2e/roster.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

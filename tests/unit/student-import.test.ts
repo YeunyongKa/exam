@@ -3,11 +3,15 @@ import { readSheet } from "read-excel-file/node";
 import {
   cellText,
   decodeText,
+  defaultPassword,
+  englishFirstName,
   findHeader,
   generatePassword,
   mapHeaderRow,
   parseCsv,
+  parseRegFilename,
   parseStudentRows,
+  stripTitle,
 } from "@/lib/import/students";
 import { passwordSchema } from "@/lib/validation/auth";
 import { buildXlsx, columnName, safeSheetName } from "@/lib/xlsx/write";
@@ -126,5 +130,75 @@ describe("xlsx writer", () => {
     ]);
     const parsed = parseStudentRows(rows as unknown[][]);
     expect(parsed.ok && parsed.rows[0].studentId).toBe("0650001");
+  });
+});
+
+// Same layout as a reg.up.ac.th export (UTF-8 with BOM, LF); made-up people.
+const REG_CSV =
+  "\uFEFFSTUDENT_CODE,NAME_TH,NAME_EN,COURSE_CODE,COURSE_NAME_TH,COURSE_NAME_EN\n" +
+  "68011111,นายสมชาย ใจดี,Mr. SOMCHAI  JAIDEE,210701065,หลักสูตรวิทยาศาสตรบัณฑิต สาขาวิชาเทคโนโลยีสารสนเทศ,Bachelor of Science Program in Information Technology\n" +
+  "68022222,นางสาวสมหญิง รักเรียน,Miss SOMYING  RAK-RIAN,210701065,หลักสูตรวิทยาศาสตรบัณฑิต สาขาวิชาเทคโนโลยีสารสนเทศ,Bachelor of Science Program in Information Technology\n" +
+  "68033333,นางมาลี ดีงาม,,210701065,x,y\n";
+
+describe("reg.up.ac.th export", () => {
+  it("reads the Thai name as the name and keeps the English name", () => {
+    const rows = parseCsv(decodeText(new TextEncoder().encode(REG_CSV)));
+    const result = parseStudentRows(rows);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows.map((r) => [r.studentId, r.fullName, r.nameEn, r.errors])).toEqual([
+      ["68011111", "นายสมชาย ใจดี", "SOMCHAI JAIDEE", []],
+      ["68022222", "นางสาวสมหญิง รักเรียน", "SOMYING RAK-RIAN", []],
+      ["68033333", "นางมาลี ดีงาม", "", []],
+    ]);
+  });
+
+  it("does not take COURSE_CODE (the degree programme) as the student ID", () => {
+    expect(mapHeaderRow(["STUDENT_CODE", "NAME_TH", "NAME_EN", "COURSE_CODE"])).toEqual({
+      studentId: 0,
+      fullName: 1,
+      nameEn: 2,
+    });
+  });
+
+  it("uses the English name as the name when there is no Thai name", () => {
+    const result = parseStudentRows([["STUDENT_CODE", "NAME_EN"], ["68011111", "Mr. SOMCHAI  JAIDEE"]]);
+    expect(result.ok && result.rows[0].fullName).toBe("SOMCHAI JAIDEE");
+  });
+});
+
+describe("default password", () => {
+  it("strips English titles", () => {
+    expect(stripTitle("Mr. PEERAPHON  SRIKAN")).toBe("PEERAPHON SRIKAN");
+    expect(stripTitle("Miss CHATPATHOMPON  SONNUWAT")).toBe("CHATPATHOMPON SONNUWAT");
+    expect(stripTitle("Mrs.MALEE DEENGAM")).toBe("MALEE DEENGAM");
+    expect(stripTitle("MISSANA KHAM")).toBe("MISSANA KHAM");
+    expect(stripTitle("Miss")).toBe("Miss");
+  });
+
+  it("is <student ID>@<First name> with only the first letter capitalised", () => {
+    expect(englishFirstName("Mr. PEERAPHON  SRIKAN")).toBe("Peeraphon");
+    expect(defaultPassword("68020602", "PEERAPHON SRIKAN")).toBe("68020602@Peeraphon");
+    expect(defaultPassword("68020602", "Mr. PEERAPHON  SRIKAN")).toBe("68020602@Peeraphon");
+    expect(passwordSchema.safeParse(defaultPassword("68022222", "SOMYING RAK-RIAN")).success).toBe(true);
+  });
+
+  it("returns null without a usable English name", () => {
+    expect(defaultPassword("68033333", "")).toBeNull();
+    expect(defaultPassword("68033333", "สมชาย")).toBeNull();
+  });
+});
+
+describe("parseRegFilename", () => {
+  it("reads year, term, course and section", () => {
+    expect(parseRegFilename("2569_2_2221321_SEC_1.csv")).toEqual({
+      academicYear: 2569,
+      semester: 2,
+      courseCode: "2221321",
+      section: "1",
+    });
+    expect(parseRegFilename("C:\\Downloads\\2569_1_2221321_SEC_12 (1).csv")?.section).toBe("12");
+    expect(parseRegFilename("students.csv")).toBeNull();
+    expect(parseRegFilename("2569_4_2221321_SEC_1.csv")).toBeNull();
   });
 });

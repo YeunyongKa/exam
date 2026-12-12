@@ -4,12 +4,16 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import {
   moveBlock,
+  optionOrder,
   setIndent,
+  toggleOption,
   toggleLine,
   type FillBlankAnswer,
   type FindBugAnswer,
   type LogicAnswer,
   type LogicContent,
+  type MultipleChoiceAnswer,
+  type MultipleChoiceContent,
   type ParsonsAnswer,
   type PredictOutputAnswer,
 } from "@/lib/exam/logic";
@@ -25,7 +29,10 @@ export function LogicAnswerArea({
   editable,
   fontSize,
   labels: L,
+  seed = "",
 }: {
+  /** Makes the shuffled option order the same for one student every time. */
+  seed?: string;
   content: LogicContent;
   answer: LogicAnswer;
   onChange: (a: LogicAnswer) => void;
@@ -35,6 +42,18 @@ export function LogicAnswerArea({
 }) {
   const style = { fontSize };
   switch (content.type) {
+    case "multiple_choice":
+      return (
+        <MultipleChoice
+          content={content}
+          seed={seed}
+          answer={answer as MultipleChoiceAnswer}
+          onChange={onChange}
+          editable={editable}
+          style={style}
+          L={L}
+        />
+      );
     case "parsons":
       return (
         <Parsons
@@ -364,5 +383,49 @@ function FindBug({
         {answer.lines.length > 0 ? t(L.selectedLines, { lines: answer.lines.join(", ") }) : L.noneSelected}
       </p>
     </div>
+  );
+}
+
+function MultipleChoice({
+  content,
+  seed,
+  answer,
+  onChange,
+  editable,
+  style,
+  L,
+}: Common & { content: MultipleChoiceContent; seed: string; answer: MultipleChoiceAnswer }) {
+  const options = optionOrder(content, seed);
+  return (
+    <fieldset className="space-y-2" data-testid="choice-list">
+      <legend className="mb-2 text-sm text-slate-600">
+        {content.multiple ? L.instructions.multiple_choiceMany : L.instructions.multiple_choice}
+      </legend>
+      {options.map((o, i) => {
+        const checked = answer.selected.includes(o.id);
+        return (
+          <label
+            key={o.id}
+            className={`flex cursor-pointer items-start gap-3 rounded-md border bg-white px-3 py-2 ${
+              checked ? "border-brand-600 ring-1 ring-brand-600" : "border-slate-200 hover:border-slate-300"
+            } ${editable ? "" : "cursor-default"}`}
+            data-testid={`choice-${o.id}`}
+          >
+            <input
+              type={content.multiple ? "checkbox" : "radio"}
+              name={`choice-${seed}`}
+              checked={checked}
+              disabled={!editable}
+              onChange={() => onChange(toggleOption(answer, o.id, content.multiple))}
+              className="mt-1 size-4"
+            />
+            <span className="w-5 shrink-0 font-medium text-slate-500">{String.fromCharCode(65 + i)}.</span>
+            <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap" style={style}>
+              {o.text}
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }

@@ -305,14 +305,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "created_at": string,"email": string | null,"full_name": string,"id": string,"is_active": boolean,"preferred_locale": string,"role": Database["public"]['Enums']["app_role"],"staff_id": string | null,"student_id": string | null,"updated_at": string
+                    "created_at": string,"email": string | null,"full_name": string,"full_name_en": string,"id": string,"is_active": boolean,"must_change_password": boolean,"preferred_locale": string,"role": Database["public"]['Enums']["app_role"],"staff_id": string | null,"student_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"id": string,"is_active"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"full_name_en"?: string,"id": string,"is_active"?: boolean,"must_change_password"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"id"?: string,"is_active"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
+                    "created_at"?: string,"email"?: string | null,"full_name"?: string,"full_name_en"?: string,"id"?: string,"is_active"?: boolean,"must_change_password"?: boolean,"preferred_locale"?: string,"role"?: Database["public"]['Enums']["app_role"],"staff_id"?: string | null,"student_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -472,8 +472,10 @@ isOneToOne: false
               "created_at": string,
 "email": string | null,
 "full_name": string,
+"full_name_en": string,
 "id": string,
 "is_active": boolean,
+"must_change_password": boolean,
 "preferred_locale": string,
 "role": Database["public"]['Enums']["app_role"],
 "staff_id": string | null,
@@ -601,7 +603,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "activity_event_type": "session_start"|"session_resume"|"tab_hidden"|"tab_visible"|"window_blur"|"window_focus"|"fullscreen_enter"|"fullscreen_exit"|"copy"|"cut"|"paste"|"context_menu"|"before_unload"|"offline"|"online"|"seb_check_failed","activity_severity": "info"|"warning"|"review_required","app_role": "student"|"teacher"|"admin","course_teacher_role": "owner"|"instructor"|"assistant","enrollment_status": "active"|"dropped","exam_status": "draft"|"published"|"closed"|"archived","grading_verdict": "accepted"|"wrong_answer"|"compilation_error"|"runtime_error"|"time_limit_exceeded"|"memory_limit_exceeded"|"internal_error","output_comparison": "exact"|"trim_trailing"|"ignore_whitespace","question_type": "code"|"parsons"|"fill_blank"|"predict_output"|"find_bug","review_status": "not_required"|"required"|"in_review"|"reviewed","scoring_mode": "partial"|"all_or_nothing","session_status": "in_progress"|"submitted"|"auto_submitted"|"terminated","submission_status": "pending"|"grading"|"graded"|"error"
+            "activity_event_type": "session_start"|"session_resume"|"tab_hidden"|"tab_visible"|"window_blur"|"window_focus"|"fullscreen_enter"|"fullscreen_exit"|"copy"|"cut"|"paste"|"context_menu"|"before_unload"|"offline"|"online"|"seb_check_failed","activity_severity": "info"|"warning"|"review_required","app_role": "student"|"teacher"|"admin","course_teacher_role": "owner"|"instructor"|"assistant","enrollment_status": "active"|"dropped","exam_status": "draft"|"published"|"closed"|"archived","grading_verdict": "accepted"|"wrong_answer"|"compilation_error"|"runtime_error"|"time_limit_exceeded"|"memory_limit_exceeded"|"internal_error","output_comparison": "exact"|"trim_trailing"|"ignore_whitespace","question_type": "code"|"multiple_choice"|"parsons"|"fill_blank"|"predict_output"|"find_bug","review_status": "not_required"|"required"|"in_review"|"reviewed","scoring_mode": "partial"|"all_or_nothing","session_status": "in_progress"|"submitted"|"auto_submitted"|"terminated","submission_status": "pending"|"grading"|"graded"|"error"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -721,7 +723,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "activity_event_type": ["session_start", "session_resume", "tab_hidden", "tab_visible", "window_blur", "window_focus", "fullscreen_enter", "fullscreen_exit", "copy", "cut", "paste", "context_menu", "before_unload", "offline", "online", "seb_check_failed"],"activity_severity": ["info", "warning", "review_required"],"app_role": ["student", "teacher", "admin"],"course_teacher_role": ["owner", "instructor", "assistant"],"enrollment_status": ["active", "dropped"],"exam_status": ["draft", "published", "closed", "archived"],"grading_verdict": ["accepted", "wrong_answer", "compilation_error", "runtime_error", "time_limit_exceeded", "memory_limit_exceeded", "internal_error"],"output_comparison": ["exact", "trim_trailing", "ignore_whitespace"],"question_type": ["code", "parsons", "fill_blank", "predict_output", "find_bug"],"review_status": ["not_required", "required", "in_review", "reviewed"],"scoring_mode": ["partial", "all_or_nothing"],"session_status": ["in_progress", "submitted", "auto_submitted", "terminated"],"submission_status": ["pending", "grading", "graded", "error"]
+            "activity_event_type": ["session_start", "session_resume", "tab_hidden", "tab_visible", "window_blur", "window_focus", "fullscreen_enter", "fullscreen_exit", "copy", "cut", "paste", "context_menu", "before_unload", "offline", "online", "seb_check_failed"],"activity_severity": ["info", "warning", "review_required"],"app_role": ["student", "teacher", "admin"],"course_teacher_role": ["owner", "instructor", "assistant"],"enrollment_status": ["active", "dropped"],"exam_status": ["draft", "published", "closed", "archived"],"grading_verdict": ["accepted", "wrong_answer", "compilation_error", "runtime_error", "time_limit_exceeded", "memory_limit_exceeded", "internal_error"],"output_comparison": ["exact", "trim_trailing", "ignore_whitespace"],"question_type": ["code", "multiple_choice", "parsons", "fill_blank", "predict_output", "find_bug"],"review_status": ["not_required", "required", "in_review", "reviewed"],"scoring_mode": ["partial", "all_or_nothing"],"session_status": ["in_progress", "submitted", "auto_submitted", "terminated"],"submission_status": ["pending", "grading", "graded", "error"]
           }
         }
 } as const

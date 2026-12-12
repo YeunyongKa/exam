@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Save } from "lucide-react";
+import { Plus, Save, Trash2 } from "lucide-react";
 import { saveLogicQuestion } from "@/lib/actions/exams";
-import { codeLines, parseLineList, type LogicType } from "@/lib/exam/logic";
-import type { Dictionary } from "@/lib/i18n/dictionaries";
+import { codeLines, MAX_OPTIONS, parseLineList, type LogicType } from "@/lib/exam/logic";
+import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
@@ -25,6 +25,10 @@ export type LogicQuestionValues = {
   expectedOutputs: string[];
   bugLines: number[];
   revealBugCount: boolean;
+  options?: string[];
+  correctOptions?: number[];
+  multipleAnswers?: boolean;
+  shuffleOptions?: boolean;
 };
 
 /** Teacher form for the four code-logic question types. */
@@ -52,6 +56,12 @@ export function LogicQuestionForm({
   const [source, setSource] = useState(question?.source ?? "");
   const [bugText, setBugText] = useState((question?.bugLines ?? []).join(", "));
   const bugLines = parseLineList(bugText) ?? [];
+  const [options, setOptions] = useState<{ key: number; text: string; correct: boolean }[]>(() => {
+    const texts = question?.options?.length ? question.options : ["", "", "", ""];
+    return texts.map((text, i) => ({ key: i, text, correct: question?.correctOptions?.includes(i) ?? false }));
+  });
+  const [multiple, setMultiple] = useState(question?.multipleAnswers ?? false);
+  const isChoice = type === "multiple_choice";
   const languages = question?.language && !languageNames.includes(question.language)
     ? [question.language, ...languageNames]
     : languageNames;
@@ -99,6 +109,7 @@ export function LogicQuestionForm({
               </Select>
             </Field>
           </div>
+          {isChoice ? null : (
           <Field label={LL.language} htmlFor="language" error={err("language")}>
             <Select id="language" name="language" defaultValue={question?.language ?? languages[0] ?? ""}>
               <option value="">{LL.languageNone}</option>
@@ -109,8 +120,97 @@ export function LogicQuestionForm({
               ))}
             </Select>
           </Field>
+          )}
         </div>
 
+        {isChoice ? (
+          <div className="space-y-3" data-testid="choice-editor">
+            <p className="text-xs text-slate-500">{LL.choiceStemHint}</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  name="multipleAnswers"
+                  checked={multiple}
+                  onChange={(e) => setMultiple(e.target.checked)}
+                  className="mt-0.5 size-4 rounded border-slate-300"
+                />
+                {LL.multipleAnswers}
+              </label>
+              <Checkbox name="shuffleOptions" label={LL.shuffleOptions} defaultChecked={question?.shuffleOptions ?? true} />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-slate-700">{LL.options}</p>
+              <p className="mb-2 text-xs text-slate-500">{LL.optionsHint}</p>
+              <ol className="space-y-2">
+                {options.map((o, i) => (
+                  <li key={o.key} className="flex items-start gap-2">
+                    <label className="flex shrink-0 items-center gap-1 pt-2 text-xs text-slate-600" title={LL.correct}>
+                      <input
+                        type={multiple ? "checkbox" : "radio"}
+                        name={multiple ? "optionCorrect" : "optionCorrectRadio"}
+                        value={i}
+                        checked={o.correct}
+                        onChange={(e) =>
+                          setOptions((list) =>
+                            list.map((x, j) =>
+                              j === i ? { ...x, correct: e.target.checked } : multiple ? x : { ...x, correct: false },
+                            ),
+                          )
+                        }
+                        className="size-4"
+                        data-testid={`option-correct-${i}`}
+                      />
+                      {LL.correct}
+                    </label>
+                    {/* Radios cannot share a name with checkboxes; the server reads optionCorrect. */}
+                    {!multiple && o.correct ? <input type="hidden" name="optionCorrect" value={i} /> : null}
+                    <span className="w-6 shrink-0 pt-2 text-right text-sm font-medium text-slate-500">
+                      {String.fromCharCode(65 + i)}.
+                    </span>
+                    <Textarea
+                      name="optionText"
+                      rows={Math.min(6, Math.max(1, o.text.split("\n").length))}
+                      value={o.text}
+                      onChange={(e) =>
+                        setOptions((list) => list.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))
+                      }
+                      aria-label={t(LL.option, { n: i + 1 })}
+                      spellCheck={false}
+                      className="font-mono"
+                      data-testid={`option-text-${i}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setOptions((list) => list.filter((_, j) => j !== i))}
+                      disabled={options.length <= 2}
+                      className="mt-1 rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                      title={LL.removeOption}
+                      aria-label={`${LL.removeOption} ${i + 1}`}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              {err("options") ? <p className="mt-1 text-xs text-red-700" id="options-error">{err("options")}</p> : null}
+              {options.length < MAX_OPTIONS ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-2 !py-1 !text-sm"
+                  onClick={() =>
+                    setOptions((list) => [...list, { key: Math.max(-1, ...list.map((x) => x.key)) + 1, text: "", correct: false }])
+                  }
+                  data-testid="add-option"
+                >
+                  <Plus className="size-4" aria-hidden />
+                  {LL.addOption}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
         <Field label={sourceLabel} htmlFor="source" error={err("source")} hint={sourceHint}>
           <Textarea
             id="source"
@@ -124,6 +224,7 @@ export function LogicQuestionForm({
             data-testid="logic-source"
           />
         </Field>
+        )}
 
         {type === "parsons" ? (
           <Checkbox name="parsonsIndent" label={LL.parsonsIndent} defaultChecked={question?.parsonsIndent ?? false} />
