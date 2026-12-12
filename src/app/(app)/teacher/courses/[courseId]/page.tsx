@@ -20,7 +20,7 @@ import { buttonClass } from "@/components/ui/button";
 import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { CourseForm } from "../course-form";
-import { AssignTeacherForm, EnrollByIdForm } from "./forms";
+import { AssignTeacherForm, EnrollByIdForm, ResetPasswordForm } from "./forms";
 
 const TABS = ["exams", "students", "teachers", "settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -174,7 +174,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
     const { data: rows } = await supabase
       .from("course_enrollments")
       .select(
-        "id, status, created_at, student:profiles!course_enrollments_student_id_fkey (student_id, full_name, is_active)",
+        "id, status, created_at, student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name, full_name_en, is_active, must_change_password)",
       )
       .eq("course_id", courseId);
     const needle = q.trim().toLowerCase();
@@ -185,7 +185,8 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
       ? all.filter(
           (r) =>
             r.student?.student_id?.toLowerCase().includes(needle) ||
-            r.student?.full_name.toLowerCase().includes(needle),
+            r.student?.full_name.toLowerCase().includes(needle) ||
+            r.student?.full_name_en.toLowerCase().includes(needle),
         )
       : all;
     const active = all.filter((r) => r.status === "active").length;
@@ -240,6 +241,11 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                         {r.student && !r.student.is_active ? (
                           <Badge tone="red">{dict.students.accountSuspended}</Badge>
                         ) : null}
+                        {r.student?.must_change_password ? (
+                          <span className="ml-1">
+                            <Badge tone="slate">{dict.students.initialPassword}</Badge>
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-5 py-2">
                         <Badge tone={r.status === "active" ? "green" : "slate"}>
@@ -248,7 +254,17 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                       </td>
                       <td className="px-5 py-2 text-slate-500">{formatDateTime(r.created_at, locale)}</td>
                       <td className="px-5 py-2">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap items-start justify-end gap-2">
+                          {r.student ? (
+                            <ResetPasswordForm
+                              courseId={courseId}
+                              studentId={r.student.id}
+                              studentCode={r.student.student_id ?? ""}
+                              hasEnglishName={Boolean(r.student.full_name_en)}
+                              labels={dict.resetPassword}
+                              errors={dict.errors}
+                            />
+                          ) : null}
                           <ActionButton
                             action={setEnrollmentStatus}
                             fields={{ enrollmentId: r.id, status: r.status === "active" ? "dropped" : "active" }}

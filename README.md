@@ -91,6 +91,21 @@ Next.js (App Router) · TypeScript · Tailwind CSS · Supabase (Postgres + Auth)
 | การเผยแพร่ | การสอบที่มีแต่โจทย์ประเภทนี้ไม่ต้องเลือกภาษาและไม่ต้องมี test case แต่ทุกข้อต้องมีเฉลย (`question_without_answer_key`) |
 | Tests | Unit 118 tests, database 120 tests, browser E2E `npm run test:e2e:logic` 21 checks |
 
+## 1.5 นำเข้ารายชื่อจาก reg.up.ac.th และรีเซ็ตรหัสผ่านนักศึกษา
+
+Migration: `20261212000400_student_roster_import.sql` (รันหลัง migration 11; เพิ่ม 2 คอลัมน์ใน `profiles` ไม่แก้/ลบข้อมูลเดิม)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| ไฟล์ reg | อัปโหลด CSV ที่ดาวน์โหลดจาก reg.up.ac.th ได้ทันที ที่ รายวิชา → นักศึกษา → นำเข้าจาก Excel / CSV: `STUDENT_CODE` = ชื่อผู้ใช้, `NAME_TH` = ชื่อที่แสดง, `NAME_EN` (ตัด Mr./Miss/Mrs. และช่องว่างซ้ำออก) เก็บใน `profiles.full_name_en`; `COURSE_CODE` ในไฟล์คือรหัสหลักสูตร จึงไม่ใช้ |
+| ชื่อไฟล์ | `2569_2_2221321_SEC_1.csv` = ปี 2569 ภาค 2 วิชา 2221321 ตอนเรียน 1 ระบบแสดงให้เห็นตอนตรวจไฟล์ และเตือนถ้าไม่ตรงกับรายวิชา/ภาค/ปีที่กำลังนำเข้า (ไม่บล็อก) |
+| รหัสผ่านเริ่มต้น | เลือกได้: **รหัสนักศึกษา@ชื่ออังกฤษ** (ตัวแรกพิมพ์ใหญ่ เช่น `68020602@Peeraphon`, ค่าเริ่มต้น) หรือ **สุ่ม** คนที่ไม่มีชื่ออังกฤษได้รหัสสุ่ม คอลัมน์รหัสผ่านในไฟล์ (ถ้ามี) ใช้ก่อนเสมอ ดาวน์โหลดรายการรหัสผ่านได้ครั้งเดียวหลังนำเข้า |
+| บังคับเปลี่ยนรหัสผ่าน | ตัวเลือก (ไม่บังคับ): ติ๊กแล้ว `profiles.must_change_password = true` ทุกหน้า (`requireRole`) และ Server Action ที่ระบุ role (`authorize(...roles)`) จะพาไปหน้า บัญชีของฉัน จนกว่าจะเปลี่ยนรหัส คอลัมน์นี้แก้ได้เฉพาะ service role (ผู้ใช้ไม่มีสิทธิ์ UPDATE) |
+| นำเข้าซ้ำ | บัญชีที่มีอยู่แล้วไม่ถูกสร้างซ้ำและ**ไม่ถูกเปลี่ยนรหัสผ่าน** ถูกเพิ่ม/คืนสถานะในรายวิชา ชื่อไม่เปลี่ยนเว้นแต่ติ๊ก "ปรับชื่อของบัญชีที่มีอยู่แล้วให้ตรงกับไฟล์" (บันทึกใน audit log) ชื่ออังกฤษที่ยังว่างจะถูกเติมให้ |
+| รีเซ็ตรหัสผ่าน | แท็บ นักศึกษา ของรายวิชา → **รีเซ็ตรหัสผ่าน** ต่อคน: กลับเป็นรหัสเริ่มต้น หรือกำหนดเอง และเลือกให้เปลี่ยนเมื่อเข้าสู่ระบบครั้งถัดไปได้ ทำได้เฉพาะอาจารย์ของรายวิชานั้นกับนักศึกษาที่อยู่ในรายวิชา (ตรวจด้วย RLS ของ `course_enrollments`) และ admin; บันทึก `course.reset_student_password` ใน audit log |
+| ข้อควรรู้ | รหัสแบบ รหัส@ชื่อ เดาได้ถ้ารู้รหัสและชื่อของนักศึกษา จึงแนะนำให้ติ๊กบังคับเปลี่ยนรหัสผ่านด้วย |
+| Tests | Unit 125 tests (เพิ่ม 7), database เพิ่ม 5 tests, browser E2E `npm run test:e2e:roster` 23 checks |
+
 ## 2. ความต้องการของระบบ
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
@@ -242,6 +257,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `npm run test:e2e:phase3` | browser test Phase 3: เริ่มสอบ, Monaco, บันทึก/กลับมาทำต่อ, ตัวนับเวลา (รวมนาฬิกาเครื่องผิด), หมดเวลา, preview ของอาจารย์ (ต้องใช้ Supabase local + seed) |
 | `npm run test:e2e:phase4` | browser test Phase 4: Run Code, input เอง, syntax error, TLE, Submit + คะแนน, hidden test case ไม่หลุดถึงเบราว์เซอร์, หน้าอาจารย์, ตรวจใหม่ (ต้องมี Judge0 ใน `JUDGE0_URL`; ตั้ง `E2E_JUDGE0_CONTAINER=<ชื่อ container>` เพื่อทดสอบกรณี Judge0 ล่มด้วย) |
 | `npm run test:e2e:logic` | browser test โจทย์วัด logic: อาจารย์สร้าง 4 ประเภทผ่านฟอร์ม, ตรวจทดลองใน preview, นักศึกษาตอบแล้ว database ตรวจ, หน้าเฉลยของอาจารย์ (ต้องใช้ Supabase local + seed) |
+| `npm run test:e2e:roster` | browser test นำเข้า CSV จาก reg, รหัสผ่าน รหัส@ชื่อ, บังคับเปลี่ยนรหัส, นำเข้าซ้ำ/ปรับชื่อ, อาจารย์รีเซ็ตรหัสผ่าน (ต้องใช้ Supabase local + seed) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |

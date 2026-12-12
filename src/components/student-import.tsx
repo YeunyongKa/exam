@@ -23,6 +23,8 @@ function download(bytes: Uint8Array, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+type Options = { passwordMode: "pattern" | "random"; mustChange: boolean; updateNames: boolean };
+
 const STATUS_TONE = {
   new: "blue",
   existing: "green",
@@ -46,15 +48,22 @@ export function StudentImport({
   const [state, dispatch, pending] = useActionState<ImportState, FormData>(importStudents, {});
   const [file, setFile] = useState<File | null>(null);
   const [pendingMode, setPendingMode] = useState<"preview" | "commit">("preview");
+  const [passwordMode, setPasswordMode] = useState<"pattern" | "random">("pattern");
+  const [mustChange, setMustChange] = useState(false);
+  const [updateNames, setUpdateNames] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // The file is kept in state and sent with each request, so "confirm" sends
   // the very same file again and the server re-checks everything.
-  const send = (mode: "preview" | "commit") => {
+  const send = (mode: "preview" | "commit", override: Partial<Options> = {}) => {
+    const o: Options = { passwordMode, mustChange, updateNames, ...override };
     const fd = new FormData();
     if (file) fd.set("file", file);
     if (courseId) fd.set("courseId", courseId);
     fd.set("mode", mode);
+    fd.set("passwordMode", o.passwordMode);
+    if (o.mustChange) fd.set("mustChangePassword", "on");
+    if (o.updateNames) fd.set("updateNames", "on");
     setPendingMode(mode);
     startTransition(() => dispatch(fd));
   };
@@ -67,8 +76,19 @@ export function StudentImport({
     startTransition(() => dispatch(fd));
   };
 
+  // The preview depends on the options: check the file again when they change.
+  const hasPreview = state.mode === "preview" && (state.rows?.length ?? 0) > 0;
+  const changeOption = (next: Partial<Options>) => {
+    if (next.passwordMode) setPasswordMode(next.passwordMode);
+    if (next.mustChange !== undefined) setMustChange(next.mustChange);
+    if (next.updateNames !== undefined) setUpdateNames(next.updateNames);
+    if (hasPreview && file && (next.passwordMode || next.updateNames !== undefined)) send("preview", next);
+  };
+
   const rows = state.rows ?? [];
-  const actionable = rows.filter((r) => r.status === "new" || r.status === "existing" || r.status === "reactivate").length;
+  const actionable = rows.filter(
+    (r) => r.status === "new" || r.status === "existing" || r.status === "reactivate" || (r.rename && r.status !== "error"),
+  ).length;
   const committed = state.mode === "commit";
   const credentials = state.credentials ?? [];
 
@@ -84,10 +104,10 @@ export function StudentImport({
         {
           name: labels.sheetName,
           rows: [
-            [TEMPLATE_HEADERS[0], TEMPLATE_HEADERS[1], TEMPLATE_HEADERS[3]],
-            ...credentials.map((c) => [c.studentId, c.fullName, c.password]),
+            [TEMPLATE_HEADERS[0], TEMPLATE_HEADERS[1], TEMPLATE_HEADERS[3], labels.passwordKind],
+            ...credentials.map((c) => [c.studentId, c.fullName, c.password, labels.passwordSource[c.source]]),
           ],
-          widths: [16, 32, 16],
+          widths: [16, 32, 22, 22],
         },
       ]),
       `student-passwords${courseLabel ? `-${courseLabel.replace(/[^\w.-]+/g, "_")}` : ""}.xlsx`,
@@ -101,7 +121,7 @@ export function StudentImport({
       <div className="space-y-2 text-sm text-slate-700">
         <p>{labels.intro}</p>
         <p>{courseId ? labels.introCourse : labels.introAdmin}</p>
-        <p className="text-slate-600">{labels.passwordNote}</p>
+        <p className="text-slate-600">{labels.regNote}</p>
         <Button variant="secondary" onClick={downloadTemplate}>
           <Download className="size-4" aria-hidden />
           {labels.template}
@@ -131,6 +151,87 @@ export function StudentImport({
         </div>
       ) : null}
 
+      {!committed ? (
+        <fieldset className="space-y-3 rounded-md border border-slate-200 p-4 text-sm">
+          <legend className="px-1 font-medium">{labels.options}</legend>
+          <div className="space-y-1">
+            <p className="font-medium text-slate-700">{labels.passwordModeLabel}</p>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="passwordMode"
+                value="pattern"
+                checked={passwordMode === "pattern"}
+                onChange={() => changeOption({ passwordMode: "pattern" })}
+                className="mt-1"
+              />
+              <span>
+                {labels.passwordPattern}
+                <span className="block text-xs text-slate-500">{labels.passwordPatternHint}</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="passwordMode"
+                value="random"
+                checked={passwordMode === "random"}
+                onChange={() => changeOption({ passwordMode: "random" })}
+                className="mt-1"
+              />
+              <span>
+                {labels.passwordRandom}
+                <span className="block text-xs text-slate-500">{labels.passwordNote}</span>
+              </span>
+            </label>
+          </div>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={mustChange}
+              onChange={(e) => changeOption({ mustChange: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              {labels.mustChange}
+              <span className="block text-xs text-slate-500">{labels.mustChangeHint}</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={updateNames}
+              onChange={(e) => changeOption({ updateNames: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              {labels.updateNames}
+              <span className="block text-xs text-slate-500">{labels.updateNamesHint}</span>
+            </span>
+          </label>
+        </fieldset>
+      ) : null}
+
+      {state.fileInfo ? (
+        state.fileInfo.matchesCourse === false ? (
+          <Alert>
+            {t(labels.fileMismatch, {
+              code: state.fileInfo.courseCode,
+              term: `${state.fileInfo.semester}/${state.fileInfo.academicYear}`,
+              section: state.fileInfo.section,
+            })}
+          </Alert>
+        ) : (
+          <Alert tone="success">
+            {t(labels.fileInfo, {
+              code: state.fileInfo.courseCode,
+              term: `${state.fileInfo.semester}/${state.fileInfo.academicYear}`,
+              section: state.fileInfo.section,
+            })}
+          </Alert>
+        )
+      ) : null}
+
       {state.error ? <Alert>{errors[state.error] ?? errors.server}</Alert> : null}
       {pending && pendingMode === "commit" ? <Alert tone="success">{labels.importing}</Alert> : null}
 
@@ -145,6 +246,11 @@ export function StudentImport({
                   {labels.status[k]}: {state.counts?.[k]}
                 </Badge>
               ))}
+            {state.counts?.renamed ? (
+              <Badge tone="violet">
+                {labels.renamed}: {state.counts.renamed}
+              </Badge>
+            ) : null}
             {state.counts?.failed ? (
               <Badge tone="red">
                 {labels.failed}: {state.counts.failed}
@@ -180,14 +286,22 @@ export function StudentImport({
                     <td className="px-3 py-1.5 font-mono">{r.studentId || "–"}</td>
                     <td className="px-3 py-1.5">
                       {r.fullName || "–"}
+                      {r.nameEn && r.nameEn !== r.fullName ? (
+                        <span className="block text-xs text-slate-500">{r.nameEn}</span>
+                      ) : null}
                       {r.existingName ? (
-                        <span className="block text-xs text-slate-500">
-                          {t(labels.existingName, { name: r.existingName })}
+                        <span className={`block text-xs ${r.rename ? "text-violet-700" : "text-slate-500"}`}>
+                          {t(r.rename ? labels.renameFrom : labels.existingName, { name: r.existingName })}
                         </span>
                       ) : null}
                     </td>
                     <td className="px-3 py-1.5">
                       <Badge tone={STATUS_TONE[r.status]}>{labels.status[r.status]}</Badge>
+                      {r.status === "new" && r.passwordSource ? (
+                        <span className="ml-2 text-xs text-slate-500">
+                          {labels.passwordSource[r.passwordSource]}
+                        </span>
+                      ) : null}
                       {r.errors.length > 0 ? (
                         <span className="ml-2 text-xs text-red-700">{r.errors.map(errorText).join(", ")}</span>
                       ) : null}

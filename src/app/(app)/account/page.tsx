@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { getDictionary } from "@/lib/i18n/server";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge, ROLE_TONE } from "@/components/ui/badge";
+import { Alert } from "@/components/ui/alert";
 import { PasswordForm, ProfileForm } from "./forms";
 
 export default async function AccountPage() {
@@ -11,6 +12,17 @@ export default async function AccountPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <h1 className="text-2xl font-semibold">{dict.account.title}</h1>
+      {user.mustChangePassword ? (
+        <>
+          <Alert>{dict.account.mustChange}</Alert>
+          <Card>
+            <CardHeader title={dict.account.changePassword} />
+            <div className="p-5">
+              <PasswordForm labels={dict.account} errors={dict.errors} />
+            </div>
+          </Card>
+        </>
+      ) : null}
       <Card>
         <CardHeader title={dict.account.profile} action={<Badge tone={ROLE_TONE[user.role]}>{dict.roles[user.role]}</Badge>} />
         <dl className="grid grid-cols-3 gap-2 border-b border-slate-100 px-5 py-4 text-sm">
@@ -43,12 +55,14 @@ export default async function AccountPage() {
           />
         </div>
       </Card>
-      <Card>
-        <CardHeader title={dict.account.changePassword} />
-        <div className="p-5">
-          <PasswordForm labels={dict.account} errors={dict.errors} />
-        </div>
-      </Card>
+      {!user.mustChangePassword ? (
+        <Card>
+          <CardHeader title={dict.account.changePassword} />
+          <div className="p-5">
+            <PasswordForm labels={dict.account} errors={dict.errors} />
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }
