@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/dictionaries";
 import { isUuid } from "@/lib/actions/helpers";
+import { formatDateTime } from "@/lib/format";
+import { sessionIsRunning } from "@/lib/exam/workspace";
 import { judge0About } from "@/lib/judge0/client";
 import { Card } from "@/components/ui/card";
 import { RegradeExamButtons } from "./regrade-buttons";
@@ -32,13 +34,13 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
   await requireRole("teacher", "admin");
   const { examId } = await params;
   if (!isUuid(examId)) notFound();
-  const { dict } = await getDictionary();
+  const { dict, locale } = await getDictionary();
   const L = dict.judge;
   const supabase = await createClient();
 
   const { data: exam } = await supabase
     .from("examinations")
-    .select("id, title, examination_questions (id, position, title, max_score)")
+    .select("id, title, status, end_at, examination_questions (id, position, title, max_score)")
     .eq("id", examId)
     .maybeSingle();
   if (!exam) notFound();
@@ -49,7 +51,7 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
     supabase
       .from("examination_sessions")
       .select(
-        `id, status, student:profiles (full_name, student_id),
+        `id, status, deadline_at, submitted_at, student:profiles (full_name, student_id),
          submissions (id, question_id, status, final_score, max_score, passed_count, total_count, is_final)`,
       )
       .eq("examination_id", examId)
@@ -124,7 +126,14 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
                   <tr key={s.id} data-testid="submission-row">
                     <td className="px-4 py-2 font-mono">{s.student?.student_id ?? "–"}</td>
                     <td className="px-4 py-2">{s.student?.full_name ?? "–"}</td>
-                    <td className="px-4 py-2 text-slate-600">{sessionLabel[s.status] ?? s.status}</td>
+                    <td className="px-4 py-2 text-slate-600" data-testid="session-status">
+                      {s.status === "in_progress" && !sessionIsRunning(s, exam)
+                        ? ws.timeUp
+                        : (sessionLabel[s.status] ?? s.status)}
+                      {s.status === "submitted" && s.submitted_at ? (
+                        <span className="block text-xs text-slate-400">{formatDateTime(s.submitted_at, locale)}</span>
+                      ) : null}
+                    </td>
                     {questions.map((q) => {
                       const sub = byQ.get(q.id);
                       if (!sub) return <td key={q.id} className="px-4 py-2 text-center text-slate-400">–</td>;

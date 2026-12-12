@@ -23,7 +23,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
   // button). Without one, go back to the examination page.
   const { data: session } = await supabase
     .from("examination_sessions")
-    .select("id, status, deadline_at")
+    .select("id, status, deadline_at, submitted_at")
     .eq("examination_id", examId)
     .eq("student_id", user.id)
     .maybeSingle();
@@ -62,7 +62,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       mode={running ? "exam" : "readonly"}
       student={{ name: user.fullName, code: user.studentId }}
       exam={{ title: exam.title, courseCode: exam.courseCode, courseName: exam.courseName }}
-      session={{ id: session.id, status: session.status, closesAt }}
+      session={{ id: session.id, status: session.status, closesAt, submittedAt: session.submitted_at }}
       serverNow={serverNow}
       languages={languages}
       questions={questions}

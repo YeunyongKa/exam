@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileCode2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileCode2 } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -14,9 +14,10 @@ import { Markdown } from "@/components/markdown";
 import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
 import { StartExamForm } from "./start-exam-form";
 
-export default async function StudentExamPage({ params }: PageProps<"/student/exams/[examId]">) {
+export default async function StudentExamPage({ params, searchParams }: PageProps<"/student/exams/[examId]">) {
   const user = await requireRole("student");
   const { examId } = await params;
+  const justSubmitted = (await searchParams).submitted === "1";
   if (!isUuid(examId)) notFound();
   const { dict, locale } = await getDictionary();
   const supabase = await createClient();
@@ -38,7 +39,7 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
 
   const { data: session } = await supabase
     .from("examination_sessions")
-    .select("id, status, started_at, deadline_at")
+    .select("id, status, started_at, deadline_at, submitted_at")
     .eq("examination_id", examId)
     .eq("student_id", user.id)
     .maybeSingle();
@@ -70,6 +71,25 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
           {exam.course?.code} {exam.course?.name}
         </p>
       </div>
+
+      {justSubmitted && session?.status === "submitted" ? (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-5 text-emerald-900"
+          data-testid="finished-banner"
+        >
+          <CheckCircle2 className="mt-0.5 size-6 shrink-0" aria-hidden />
+          <div>
+            <p className="text-lg font-semibold">{s.finishedTitle}</p>
+            <p className="text-sm">{s.finishedBody}</p>
+            {session.submitted_at ? (
+              <p className="mt-1 text-sm">
+                {s.submittedAt}: {formatDateTime(session.submitted_at, locale)}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -136,6 +156,12 @@ export default async function StudentExamPage({ params }: PageProps<"/student/ex
                     <span className="text-slate-500">{s.deadline}: </span>
                     {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at), locale)}
                   </p>
+                  {session.status === "submitted" && session.submitted_at ? (
+                    <p data-testid="submitted-at">
+                      <span className="text-slate-500">{s.submittedAt}: </span>
+                      {formatDateTime(session.submitted_at, locale)}
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <p className="text-slate-700">{s.startNote}</p>

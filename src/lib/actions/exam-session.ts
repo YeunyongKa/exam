@@ -152,3 +152,35 @@ export async function previewLogicAnswer(input: unknown): Promise<PreviewLogicRe
     maxScore: Number(q?.max_score ?? 0),
   };
 }
+
+export type FinishExamResult = { ok: true; submittedAt: string } | { ok: false; error: string };
+
+/**
+ * Hand in the examination before time is up. The database checks that the
+ * session is the student's own and still running, then sets it to
+ * 'submitted'; from then on every save, run and submit is refused by the
+ * database. The browser saves pending answers before calling this.
+ */
+export async function finishExam(input: unknown): Promise<FinishExamResult> {
+  const user = await authorize("student");
+  if (!user) return { ok: false, error: "session" };
+  const sessionId =
+    input && typeof input === "object" ? (input as Record<string, unknown>).sessionId : undefined;
+  if (typeof sessionId !== "string" || !isUuid(sessionId)) return { ok: false, error: "session_not_found" };
+  if (!(await rateLimit(`exam-finish:${user.id}`, LIMITS.examStart.limit, LIMITS.examStart.windowSeconds))) {
+    return { ok: false, error: "rate_limited" };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("finish_examination_session", { p_session_id: sessionId });
+  const row = data?.[0];
+  if (error || !row) {
+    const msg = error?.message ?? "";
+    if (msg.includes("FINISH_CLOSED")) return { ok: false, error: "finish_closed" };
+    if (msg.includes("FINISH_NOT_FOUND")) return { ok: false, error: "session_not_found" };
+    if (msg.includes("FINISH_FORBIDDEN")) return { ok: false, error: "forbidden" };
+    console.error("[finishExam]", msg);
+    return { ok: false, error: "server" };
+  }
+  return { ok: true, submittedAt: row.submitted_at };
+}
