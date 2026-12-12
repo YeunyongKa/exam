@@ -8,6 +8,7 @@ import { loadWorkspaceExam } from "@/lib/exam/load-workspace";
 import { sessionClosesAt } from "@/lib/exam/workspace";
 import { loadSubmissionSummary } from "@/lib/exam/submissions";
 import { ExamWorkspace, type SavedAnswer } from "@/components/exam/exam-workspace";
+import { parseCounts, type ProctorRules } from "@/lib/exam/proctoring";
 
 export const metadata: Metadata = { title: "Examination" };
 // Submit Answer grades on Judge0 inside the Server Action request.
@@ -48,7 +49,28 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
     };
   }
 
-  const submissions = await loadSubmissionSummary(supabase, session.id);
+  const [submissions, { data: rulesRow }, { data: countsRaw }] = await Promise.all([
+    loadSubmissionSummary(supabase, session.id),
+    supabase
+      .from("examinations")
+      .select(
+        "require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits, allow_copy_paste, allow_right_click, allow_leave_page, show_warnings",
+      )
+      .eq("id", examId)
+      .single(),
+    supabase.rpc("get_session_activity_counts", { p_session_id: session.id }),
+  ]);
+  const rules: ProctorRules | null = rulesRow
+    ? {
+        requireFullscreen: rulesRow.require_fullscreen,
+        maxTabSwitchWarnings: rulesRow.max_tab_switch_warnings,
+        maxFullscreenExits: rulesRow.max_fullscreen_exits,
+        allowCopyPaste: rulesRow.allow_copy_paste,
+        allowRightClick: rulesRow.allow_right_click,
+        allowLeavePage: rulesRow.allow_leave_page,
+        showWarnings: rulesRow.show_warnings,
+      }
+    : null;
 
   const closesAt = sessionClosesAt(session.deadline_at, exam.endAt);
   const running =
@@ -74,6 +96,8 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       logicLabels={dict.logic}
       errors={dict.errors}
       submissions={submissions}
+      proctor={rules ? { rules, counts: parseCounts(countsRaw) } : undefined}
+      proctorLabels={dict.proctor}
     />
   );
 }

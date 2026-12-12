@@ -94,7 +94,12 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
             )}
           </p>
         </div>
-        <RegradeExamButtons examId={examId} L={L} errors={dict.errors} />
+        <div className="flex flex-col items-end gap-2">
+          <Link href={`/teacher/exams/${examId}/monitor`} className="text-sm text-brand-700 hover:underline" data-testid="monitor-link">
+            {dict.monitor.link} →
+          </Link>
+          <RegradeExamButtons examId={examId} L={L} errors={dict.errors} />
+        </div>
       </div>
 
       <Card className="overflow-x-auto">

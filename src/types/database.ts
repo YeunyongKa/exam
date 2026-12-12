@@ -531,6 +531,11 @@ isOneToOne: false
 "duplicate_examination":
 { Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
                            },
+"examination_activity_summary":
+{ Args: { "p_examination_id": string }; Returns: {
+              "away_ms": number,"clipboard": number,"context_menu": number,"fullscreen_exits": number,"last_event_at": string | null,"leaves": number,"review_events": number,"session_id": string,"total": number,"warnings": number
+            }[]
+                           },
 "examination_can_run":
 { Args: { "p_language_key": string,"p_question_id": string,"p_session_id": string }; Returns: boolean
                            },
@@ -552,6 +557,12 @@ isOneToOne: false
 { Args: { "p_session_id": string }; Returns: {
               "status": Database["public"]['Enums']["session_status"],"submitted_at": string
             }[]
+                           },
+"get_session_activity_counts":
+{ Args: { "p_session_id": string }; Returns: Json
+                           },
+"log_exam_activity":
+{ Args: { "p_events": Json,"p_session_id": string }; Returns: Json
                            },
 "preview_logic_answer":
 { Args: { "p_answer": Json,"p_question_id": string }; Returns: Json
