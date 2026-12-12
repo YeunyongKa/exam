@@ -27,7 +27,7 @@ const base: LogicAuthoring = {
 function build(a: Partial<LogicAuthoring>) {
   const r = buildLogicQuestion({ ...base, ...a });
   if (!r.ok) throw new Error(`${r.field}: ${r.error}`);
-  return { content: r.content as Json, key: r.answerKey as Json, raw: r };
+  return { content: r.content as NonNullable<Json>, key: r.answerKey as NonNullable<Json>, lines: (r.content.lines ?? []) as string[] };
 }
 
 describe.skipIf(!hasDb())("code-logic questions (database)", () => {
@@ -43,7 +43,7 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
     bug: crypto.randomUUID(),
   };
   const parsons = build({ type: "parsons", source: "total = 0\nfor i in range(3):\n    total += i\nprint(total)" });
-  const parsonsLines = (parsons.raw as { content: { lines: string[] } }).content.lines;
+  const parsonsLines = parsons.lines;
   const correctOrder = ["total = 0", "for i in range(3):", "    total += i", "print(total)"].map((l) =>
     parsonsLines.indexOf(l),
   );
@@ -91,10 +91,10 @@ describe.skipIf(!hasDb())("code-logic questions (database)", () => {
     expect(before.data).not.toContain("question_without_test_cases");
 
     const { error: e3 } = await teacher.from("question_answer_keys").insert([
-      { question_id: q.parsons, answer_key: parsons.key as NonNullable<Json> },
-      { question_id: q.fill, answer_key: fill.key as NonNullable<Json> },
-      { question_id: q.predict, answer_key: predict.key as NonNullable<Json> },
-      { question_id: q.bug, answer_key: bug.key as NonNullable<Json> },
+      { question_id: q.parsons, answer_key: parsons.key },
+      { question_id: q.fill, answer_key: fill.key },
+      { question_id: q.predict, answer_key: predict.key },
+      { question_id: q.bug, answer_key: bug.key },
     ]);
     if (e3) throw e3;
 
