@@ -23,7 +23,33 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "audit_logs": {
+            "answer_key_corrections": {
+                  Row: {
+                    "action": string,"after_data": Json | null,"before_data": Json | null,"changed_count": number,"corrected_by": string | null,"created_at": string,"examination_id": string,"id": string,"question_id": string | null,"reason": string | null,"regraded_count": number,"total_after": number | null,"total_before": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"after_data"?: Json | null,"before_data"?: Json | null,"changed_count"?: number,"corrected_by"?: string | null,"created_at"?: string,"examination_id": string,"id"?: string,"question_id"?: string | null,"reason"?: string | null,"regraded_count"?: number,"total_after"?: number | null,"total_before"?: number | null
+                  }
+                  Update: {
+                    "action"?: string,"after_data"?: Json | null,"before_data"?: Json | null,"changed_count"?: number,"corrected_by"?: string | null,"created_at"?: string,"examination_id"?: string,"id"?: string,"question_id"?: string | null,"reason"?: string | null,"regraded_count"?: number,"total_after"?: number | null,"total_before"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "answer_key_corrections_examination_id_fkey"
+      columns: ["examination_id"]
+isOneToOne: false
+      referencedRelation: "examinations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "answer_key_corrections_question_id_fkey"
+      columns: ["question_id"]
+isOneToOne: false
+      referencedRelation: "examination_questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"audit_logs": {
                   Row: {
                     "action": string,"actor_id": string | null,"created_at": string,"id": number,"ip_address": unknown,"new_data": Json | null,"old_data": Json | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null
                   }
@@ -187,14 +213,14 @@ isOneToOne: false
                   ]
                 },"examination_questions": {
                   Row: {
-                    "comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"description": string,"examination_id": string,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
+                    "comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"description": string,"examination_id": string,"full_credit": boolean,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id": string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
+                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id": string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id"?: string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
+                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id"?: string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -385,14 +411,14 @@ isOneToOne: false
                   ]
                 },"submissions": {
                   Row: {
-                    "answer": Json | null,"auto_score": number | null,"created_at": string,"failed_count": number,"final_score": number | null,"graded_at": string | null,"id": string,"is_final": boolean,"language_key": string | null,"logic_feedback": Json | null,"manual_score": number | null,"max_score": number,"passed_count": number,"question_id": string,"review_note": string | null,"review_status": Database["public"]['Enums']["review_status"],"reviewed_at": string | null,"reviewed_by": string | null,"session_id": string,"source_code": string,"status": Database["public"]['Enums']["submission_status"],"submitted_at": string,"total_count": number,"updated_at": string
+                    "answer": Json | null,"auto_score": number | null,"created_at": string,"failed_count": number,"final_score": number | null,"graded_at": string | null,"id": string,"is_final": boolean,"is_full_credit_placeholder": boolean,"language_key": string | null,"logic_feedback": Json | null,"manual_score": number | null,"max_score": number,"passed_count": number,"question_id": string,"review_note": string | null,"review_status": Database["public"]['Enums']["review_status"],"reviewed_at": string | null,"reviewed_by": string | null,"session_id": string,"source_code": string,"status": Database["public"]['Enums']["submission_status"],"submitted_at": string,"total_count": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score": number,"passed_count"?: number,"question_id": string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id": string,"source_code": string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
+                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"is_full_credit_placeholder"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score": number,"passed_count"?: number,"question_id": string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id": string,"source_code": string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score"?: number,"passed_count"?: number,"question_id"?: string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id"?: string,"source_code"?: string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
+                    "answer"?: Json | null,"auto_score"?: number | null,"created_at"?: string,"failed_count"?: number,"final_score"?: never,"graded_at"?: string | null,"id"?: string,"is_final"?: boolean,"is_full_credit_placeholder"?: boolean,"language_key"?: string | null,"logic_feedback"?: Json | null,"manual_score"?: number | null,"max_score"?: number,"passed_count"?: number,"question_id"?: string,"review_note"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"reviewed_at"?: string | null,"reviewed_by"?: string | null,"session_id"?: string,"source_code"?: string,"status"?: Database["public"]['Enums']["submission_status"],"submitted_at"?: string,"total_count"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -488,8 +514,19 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"answer_key_correction_history":
+{ Args: { "p_examination_id": string,"p_question_id"?: string }; Returns: {
+              "action": string,"after_data": Json,"before_data": Json,"changed_count": number,"corrected_by": string,"corrected_by_name": string,"created_at": string,"id": string,"question_id": string,"question_title": string,"reason": string,"regraded_count": number,"total_after": number,"total_before": number
+            }[]
+                           },
 "check_rate_limit":
 { Args: { "p_key": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
+                           },
+"correct_answer_key":
+{ Args: { "p_answer_key": Json,"p_question_id": string,"p_reason"?: string }; Returns: Json
+                           },
+"correct_test_case":
+{ Args: { "p_delete"?: boolean,"p_expected_output": string,"p_reason"?: string,"p_test_case_id": string,"p_weight": number }; Returns: Json
                            },
 "duplicate_examination":
 { Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
@@ -511,6 +548,11 @@ isOneToOne: false
               "graded_at": string,"language_key": string,"max_score": number,"passed_count": number,"public_results": Json,"question_id": string,"score": number,"scores_visible": boolean,"status": Database["public"]['Enums']["submission_status"],"submission_id": string,"submitted_at": string,"total_count": number
             }[]
                            },
+"finish_examination_session":
+{ Args: { "p_session_id": string }; Returns: {
+              "status": Database["public"]['Enums']["session_status"],"submitted_at": string
+            }[]
+                           },
 "preview_logic_answer":
 { Args: { "p_answer": Json,"p_question_id": string }; Returns: Json
                            },
@@ -524,6 +566,7 @@ isOneToOne: false
 "graded_at": string | null,
 "id": string,
 "is_final": boolean,
+"is_full_credit_placeholder": boolean,
 "language_key": string | null,
 "logic_feedback": Json | null,
 "manual_score": number | null,
@@ -557,6 +600,7 @@ isOneToOne: false
 "graded_at": string | null,
 "id": string,
 "is_final": boolean,
+"is_full_credit_placeholder": boolean,
 "language_key": string | null,
 "logic_feedback": Json | null,
 "manual_score": number | null,
@@ -588,10 +632,8 @@ isOneToOne: false
               "revision": number,"saved_at": string
             }[]
                            },
-"finish_examination_session":
-{ Args: { "p_session_id": string }; Returns: {
-              "status": Database["public"]['Enums']["session_status"],"submitted_at": string
-            }[]
+"set_question_full_credit":
+{ Args: { "p_full_credit": boolean,"p_question_id": string,"p_reason"?: string }; Returns: Json
                            },
 "start_examination_session":
 { Args: { "p_examination_id": string }; Returns: {

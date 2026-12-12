@@ -123,14 +123,24 @@ function shuffled<T>(items: T[], random: () => number): T[] {
  * are shuffled once here; out of several shuffles the one that is furthest
  * from the answer is kept, so an untouched answer is clearly wrong.
  */
-export function buildParsons(a: LogicAuthoring, random: () => number = Math.random): BuildResult {
-  const raw = codeLines(a.source).filter((l) => l.trim() !== "");
-  if (raw.length < 2) return fail("source", "logic_need_two_lines");
-  if (raw.length > MAX_LOGIC_LINES) return fail("source", "logic_too_many_lines");
+/**
+ * Parsons blocks of the correct code: `shown` is what a block displays,
+ * `key` the answer key (with indentation: "level:line").
+ */
+export function parsonsKey(source: string, indent: boolean): { shown: string[]; key: string[]; levels: number[] } {
+  const raw = codeLines(source).filter((l) => l.trim() !== "");
   const levels = indentLevels(raw);
-  const shown = a.parsonsIndent ? raw.map((l) => l.trim()) : raw;
+  const shown = indent ? raw.map((l) => l.trim()) : raw;
+  const key = shown.map((l, i) => (indent ? `${levels[i]}:${l}` : l));
+  return { shown, key, levels };
+}
+
+export function buildParsons(a: LogicAuthoring, random: () => number = Math.random): BuildResult {
+  const { shown, key, levels } = parsonsKey(a.source, a.parsonsIndent);
+  if (shown.length < 2) return fail("source", "logic_need_two_lines");
+  if (shown.length > MAX_LOGIC_LINES) return fail("source", "logic_too_many_lines");
+  const raw = shown;
   const token = (i: number, level: number) => (a.parsonsIndent ? `${level}:${shown[i]}` : shown[i]);
-  const key = raw.map((_, i) => token(i, levels[i]));
   if (new Set(key).size < 2) return fail("source", "logic_need_two_lines");
 
   const indices = raw.map((_, i) => i);

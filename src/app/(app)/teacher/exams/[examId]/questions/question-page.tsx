@@ -13,7 +13,10 @@ import { Alert } from "@/components/ui/alert";
 import { ActionButton } from "@/components/forms";
 import { QuestionForm, TestCaseForm } from "./question-forms";
 import { LogicQuestionForm } from "./logic-question-form";
-import { authoringFromStored, isLogicType, LOGIC_TYPES, type QuestionType } from "@/lib/exam/logic";
+import { authoringFromStored, isLogicType, LOGIC_TYPES, parseContent, type QuestionType } from "@/lib/exam/logic";
+import { correctionDefaults } from "@/lib/exam/answer-key-correction";
+import { FullCreditForm, LogicKeyCorrectionForm, TestCaseCorrectionForm } from "./answer-key-correction";
+import { CorrectionHistory } from "./correction-history";
 
 function preview(text: string, empty: string) {
   const line = text.split("\n").slice(0, 2).join(" ⏎ ");
@@ -32,7 +35,7 @@ export async function QuestionPage({
 }) {
   await requireRole("teacher", "admin");
   if (!isUuid(examId) || (questionId !== undefined && !isUuid(questionId))) notFound();
-  const { dict } = await getDictionary();
+  const { dict, locale } = await getDictionary();
   const supabase = await createClient();
 
   const [{ data: exam }, { data: question }, { data: locked }, { data: answerKey }, { data: allLanguages }] = await Promise.all([
@@ -173,6 +176,40 @@ export async function QuestionPage({
         </div>
       </Card>
 
+      {question && isLocked ? (
+        <Card>
+          <CardHeader
+            title={dict.corrections.title}
+            action={question.full_credit ? <Badge tone="green">{dict.corrections.fullCreditActive}</Badge> : null}
+          />
+          <div className="space-y-6 p-5">
+            <p className="text-sm text-slate-600">{dict.corrections.intro}</p>
+            {logicType ? (
+              <LogicKeyCorrectionForm
+                examId={examId}
+                questionId={question.id}
+                content={parseContent(logicType, question.content)}
+                defaults={correctionDefaults(logicType, question.content, answerKey?.answer_key)}
+                L={dict.corrections}
+                errors={dict.errors}
+              />
+            ) : (
+              <p className="text-sm text-slate-600">{dict.corrections.testCaseHint}</p>
+            )}
+            <div className="space-y-2 border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-semibold">{dict.corrections.fullCreditTitle}</h3>
+              <FullCreditForm
+                examId={examId}
+                questionId={question.id}
+                active={question.full_credit}
+                L={dict.corrections}
+                errors={dict.errors}
+              />
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
       {question && !logicType ? (
         <Card>
           <CardHeader title={`${dict.testCases.title} (${cases.length})`} />
@@ -212,6 +249,21 @@ export async function QuestionPage({
                           labels={dict.testCases}
                           errors={dict.errors}
                         />
+                        {isLocked ? (
+                          <TestCaseCorrectionForm
+                            examId={examId}
+                            questionId={question.id}
+                            testCase={{
+                              id: c.id,
+                              position: i + 1,
+                              expectedOutput: c.expected_output,
+                              weight: Number(c.weight),
+                            }}
+                            L={dict.corrections}
+                            labels={dict.testCases}
+                            errors={dict.errors}
+                          />
+                        ) : null}
                         {!isLocked ? (
                           <ActionButton
                             action={deleteTestCase}
@@ -245,6 +297,16 @@ export async function QuestionPage({
             ) : null}
           </div>
         </Card>
+      ) : null}
+
+      {question && isLocked ? (
+        <CorrectionHistory
+          examId={examId}
+          questionId={question.id}
+          title={dict.corrections.history}
+          L={dict.corrections}
+          locale={locale}
+        />
       ) : null}
     </div>
   );
