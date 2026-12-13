@@ -28,31 +28,50 @@ export class Judge0Error extends Error {
   constructor(
     message: string,
     readonly kind: "not_configured" | "unavailable" | "timeout" | "rejected",
+    /** HTTP status from Judge0 (or RapidAPI), when there was a response. */
+    readonly status?: number,
   ) {
     super(message);
   }
 }
 
+/**
+ * Values pasted into the Vercel dashboard often carry a trailing space or
+ * newline, or wrapping quotes; strip those so they do not break the URL or
+ * the API key header.
+ */
+function envValue(name: string): string | undefined {
+  const v = process.env[name]?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  return v ? v : undefined;
+}
+
 export function getJudge0Config(): Judge0Config {
+  const raw = envValue("JUDGE0_URL");
   const parsed = configSchema.safeParse({
-    JUDGE0_URL: process.env.JUDGE0_URL || undefined,
-    JUDGE0_API_KEY: process.env.JUDGE0_API_KEY || undefined,
-    JUDGE0_AUTH_HEADER: process.env.JUDGE0_AUTH_HEADER || undefined,
-    JUDGE0_MAX_CPU_SECONDS: process.env.JUDGE0_MAX_CPU_SECONDS || undefined,
-    JUDGE0_MAX_WALL_SECONDS: process.env.JUDGE0_MAX_WALL_SECONDS || undefined,
-    JUDGE0_MAX_MEMORY_KB: process.env.JUDGE0_MAX_MEMORY_KB || undefined,
-    JUDGE0_TIMEOUT_SECONDS: process.env.JUDGE0_TIMEOUT_SECONDS || undefined,
-    JUDGE0_BATCH_SIZE: process.env.JUDGE0_BATCH_SIZE || undefined,
+    // Accept "judge0.example.com" without the scheme, and drop a trailing slash.
+    JUDGE0_URL: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).replace(/\/+$/, "") : undefined,
+    JUDGE0_API_KEY: envValue("JUDGE0_API_KEY"),
+    JUDGE0_AUTH_HEADER: envValue("JUDGE0_AUTH_HEADER"),
+    JUDGE0_MAX_CPU_SECONDS: envValue("JUDGE0_MAX_CPU_SECONDS"),
+    JUDGE0_MAX_WALL_SECONDS: envValue("JUDGE0_MAX_WALL_SECONDS"),
+    JUDGE0_MAX_MEMORY_KB: envValue("JUDGE0_MAX_MEMORY_KB"),
+    JUDGE0_TIMEOUT_SECONDS: envValue("JUDGE0_TIMEOUT_SECONDS"),
+    JUDGE0_BATCH_SIZE: envValue("JUDGE0_BATCH_SIZE"),
   });
   if (!parsed.success) throw new Judge0Error("Judge0 is not configured (JUDGE0_URL)", "not_configured");
   return parsed.data;
+}
+
+/** RapidAPI-hosted Judge0 CE (judge0-ce.p.rapidapi.com) or a self-hosted instance. */
+export function judge0Provider(cfg: Judge0Config): "rapidapi" | "self_hosted" {
+  return new URL(cfg.JUDGE0_URL).host.endsWith("rapidapi.com") ? "rapidapi" : "self_hosted";
 }
 
 function headers(cfg: Judge0Config): Record<string, string> {
   const h: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" };
   if (!cfg.JUDGE0_API_KEY) return h;
   const host = new URL(cfg.JUDGE0_URL).host;
-  const rapid = host.endsWith("rapidapi.com");
+  const rapid = judge0Provider(cfg) === "rapidapi";
   const name = cfg.JUDGE0_AUTH_HEADER ?? (rapid ? "X-RapidAPI-Key" : "X-Auth-Token");
   h[name] = cfg.JUDGE0_API_KEY;
   if (rapid) h["X-RapidAPI-Host"] = host;
@@ -109,10 +128,17 @@ async function call(cfg: Judge0Config, path: string, init: RequestInit, deadline
     const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     throw new Judge0Error(`Judge0 request failed: ${e instanceof Error ? e.message : e}`, timeout ? "timeout" : "unavailable");
   }
-  if (res.status === 401 || res.status === 403) throw new Judge0Error(`Judge0 refused the API key (${res.status})`, "rejected");
-  if (res.status === 422) throw new Judge0Error(`Judge0 rejected the request: ${await res.text()}`, "rejected");
-  if (res.status === 429 || res.status === 503) throw new Judge0Error(`Judge0 is busy (${res.status})`, "unavailable");
-  if (!res.ok) throw new Judge0Error(`Judge0 HTTP ${res.status}`, "unavailable");
+  if (res.status === 401 || res.status === 403) {
+    // RapidAPI explains why (wrong key, not subscribed to the API) in the body.
+    const why = (await res.text().catch(() => "")).slice(0, 300);
+    throw new Judge0Error(`Judge0 refused the API key (${res.status})${why ? `: ${why}` : ""}`, "rejected", res.status);
+  }
+  if (res.status === 422) throw new Judge0Error(`Judge0 rejected the request: ${await res.text()}`, "rejected", res.status);
+  if (res.status === 429) {
+    throw new Judge0Error("Judge0 request limit reached (429): quota or rate limit of the plan", "unavailable", 429);
+  }
+  if (res.status === 503) throw new Judge0Error("Judge0 is busy (503)", "unavailable", 503);
+  if (!res.ok) throw new Judge0Error(`Judge0 HTTP ${res.status}`, "unavailable", res.status);
   return res.json();
 }
 

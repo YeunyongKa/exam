@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Migration: Safe Exam Browser (SEB) for examinations
 --
--- Run this AFTER 20261212000700_exam_proctoring.sql. It adds one column, one
+-- Run this AFTER 20261213000500_session_time_extensions.sql. It adds one column, one
 -- table, functions, triggers and grants; it does not change or delete any
 -- data, and it is safe to run more than once.
 --
@@ -134,7 +134,8 @@ create trigger enforce_seb_on_session_start
   for each row execute function private.enforce_seb_on_session_start();
 
 -- -----------------------------------------------------------------------------
--- 4. Start or resume: same as migration 7 WITHOUT the line that refused every
+-- 4. Start or resume: same as 20261213000500_session_time_extensions.sql
+--    WITHOUT the line that refused every
 --    SEB examination. The SEB check is now the trigger above.
 --    NOTE for later migrations that redefine this function: do not put back
 --    "if v_exam.require_seb then raise exception 'SESSION_SEB_REQUIRED'".
@@ -206,7 +207,7 @@ begin
   -- Only a running session gets a log entry; reopening a finished session
   -- just shows its state.
   if v_session.status = 'in_progress'
-     and now() < least(v_session.deadline_at, v_exam.end_at) then
+     and now() < private.session_closes_at(v_session.deadline_at, v_exam.end_at, v_session.extra_seconds) then
     insert into public.exam_activity_logs
       (examination_id, session_id, student_id, event_type, severity, details)
     values

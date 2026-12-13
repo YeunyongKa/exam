@@ -26,7 +26,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
   // button). Without one, go back to the examination page.
   const { data: session } = await supabase
     .from("examination_sessions")
-    .select("id, status, deadline_at, submitted_at")
+    .select("id, status, deadline_at, extra_seconds, submitted_at")
     .eq("examination_id", examId)
     .eq("student_id", user.id)
     .maybeSingle();
@@ -74,7 +74,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       }
     : null;
 
-  const closesAt = sessionClosesAt(session.deadline_at, exam.endAt);
+  const closesAt = sessionClosesAt(session.deadline_at, exam.endAt, session.extra_seconds);
   const running =
     session.status === "in_progress" &&
     exam.status === "published" &&

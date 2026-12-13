@@ -34,6 +34,17 @@ describe("countdown", () => {
     expect(sessionClosesAt("2026-12-20T09:00:00Z", "2026-12-20T09:30:00Z")).toBe("2026-12-20T09:00:00Z");
   });
 
+  it("lets extra time for one student run past the examination end", () => {
+    // 15 minutes granted after the end: deadline and allowance both moved.
+    expect(sessionClosesAt("2026-12-20T09:45:00Z", "2026-12-20T09:30:00Z", 900)).toBe("2026-12-20T09:45:00Z");
+    // The examination end moved 10 minutes earlier: still 15 minutes after it.
+    expect(sessionClosesAt("2026-12-20T09:45:00Z", "2026-12-20T09:20:00Z", 900)).toBe("2026-12-20T09:35:00.000Z");
+    const now = Date.parse("2026-12-20T09:40:00Z");
+    const exam = { status: "published", end_at: "2026-12-20T09:30:00Z" };
+    expect(sessionIsRunning({ status: "in_progress", deadline_at: "2026-12-20T09:45:00Z", extra_seconds: 900 }, exam, now)).toBe(true);
+    expect(sessionIsRunning({ status: "in_progress", deadline_at: "2026-12-20T09:45:00Z", extra_seconds: 0 }, exam, now)).toBe(false);
+  });
+
   it("formats remaining time and rounds up", () => {
     expect(formatRemaining(0)).toBe("00:00");
     expect(formatRemaining(1)).toBe("00:01");

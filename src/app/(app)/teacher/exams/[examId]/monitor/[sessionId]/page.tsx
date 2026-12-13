@@ -9,12 +9,13 @@ import { isUuid } from "@/lib/actions/helpers";
 import { setSessionReviewStatus } from "@/lib/actions/proctoring";
 import { APP_TIME_ZONE } from "@/lib/datetime";
 import { formatDateTime } from "@/lib/format";
-import { sessionIsRunning } from "@/lib/exam/workspace";
+import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
 import { activityFlags, formatAway, parseCounts } from "@/lib/exam/proctoring";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/forms";
 import { AutoRefresh } from "../auto-refresh";
+import { ExtendTimeForm } from "./extend-time-form";
 
 export const metadata = { title: "Behaviour timeline" };
 
@@ -33,7 +34,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
   const { data: session } = await supabase
     .from("examination_sessions")
     .select(
-      `id, examination_id, status, started_at, deadline_at, submitted_at, review_status, ip_address, user_agent,
+      `id, examination_id, status, started_at, deadline_at, extra_seconds, submitted_at, review_status, ip_address, user_agent,
        student:profiles (full_name, student_id),
        exam:examinations (title, status, end_at, require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits,
                           allow_copy_paste, allow_right_click, allow_leave_page)`,
@@ -43,7 +44,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
   if (!session || session.examination_id !== examId || !session.exam) notFound();
   const exam = session.exam;
 
-  const [{ data: events }, { data: countsRaw }, { data: questions }] = await Promise.all([
+  const [{ data: events }, { data: countsRaw }, { data: questions }, { data: extensions }] = await Promise.all([
     supabase
       .from("exam_activity_logs")
       .select("id, event_type, severity, details, question_id, client_event_at, occurred_at")
@@ -53,6 +54,11 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
       .limit(MAX_ROWS),
     supabase.rpc("get_session_activity_counts", { p_session_id: sessionId }),
     supabase.from("examination_questions").select("id, position").eq("examination_id", examId),
+    supabase
+      .from("session_time_extensions")
+      .select("id, minutes, reason, reopened, previous_closes_at, new_closes_at, created_at, teacher:profiles!session_time_extensions_granted_by_fkey (full_name)")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true }),
   ]);
   const counts = parseCounts(countsRaw);
   const qNumber = new Map(
@@ -74,6 +80,9 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
     timeZone: APP_TIME_ZONE,
   });
   const running = sessionIsRunning(session, exam);
+  const closesAt = sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds);
+  const extraMinutes = (extensions ?? []).reduce((sum, x) => sum + x.minutes, 0);
+  const extendSituation = running ? "running" : session.status === "in_progress" ? "time_up" : "submitted";
   const student = session.student;
 
   const detailText = (e: NonNullable<typeof events>[number]) => {
@@ -97,7 +106,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
     return parts.join(" · ");
   };
 
-  const severityTone = { info: "slate", warning: "amber", review_required: "red" } as const;
+  const severityTone = { info: "slate", warning: "red", review_required: "danger" } as const;
   const needsReview = session.review_status === "required" || (flags.review && session.review_status !== "reviewed");
 
   return (
@@ -182,6 +191,64 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
         </Card>
       </div>
 
+
+      <Card className="space-y-4 p-5" data-testid="extend-time">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{L.extendTitle}</h2>
+            <p className="mt-1 max-w-3xl text-sm text-slate-600">{L.extendHint}</p>
+          </div>
+          <div className="text-right text-sm">
+            <p className="text-slate-500">{L.extendClosesAt}</p>
+            <p className="font-semibold tabular-nums" data-testid="extend-closes-at">
+              {formatDateTime(closesAt, locale)}
+            </p>
+            {extraMinutes > 0 ? (
+              <p className="mt-1">
+                <Badge tone="amber">{t(L.extendTotal, { minutes: extraMinutes })}</Badge>
+              </p>
+            ) : null}
+          </div>
+        </div>
+        {session.status === "terminated" ? (
+          <p className="text-sm text-red-700">{L.extendTerminated}</p>
+        ) : exam.status !== "published" ? (
+          <p className="text-sm text-slate-600">{L.extendExamNotPublished}</p>
+        ) : (
+          <ExtendTimeForm
+            examId={examId}
+            sessionId={sessionId}
+            situation={extendSituation}
+            locale={locale}
+            L={L}
+            errors={dict.errors}
+          />
+        )}
+        {(extensions ?? []).length > 0 ? (
+          <div>
+            <h3 className="text-sm font-medium text-slate-700">{L.extendHistory}</h3>
+            <ul className="mt-2 divide-y divide-slate-100 text-sm" data-testid="extend-history">
+              {(extensions ?? []).map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+                  <span className="font-mono text-xs text-slate-500">{formatDateTime(x.created_at, locale)}</span>
+                  <Badge tone="amber">{t(L.extendBadge, { minutes: x.minutes })}</Badge>
+                  {x.reopened ? <Badge tone="red">{L.extendReopenedTag}</Badge> : null}
+                  <span className="text-slate-600">
+                    {formatDateTime(x.previous_closes_at, locale)} → {formatDateTime(x.new_closes_at, locale)}
+                  </span>
+                  {x.teacher?.full_name ? (
+                    <span className="text-slate-500">
+                      {L.extendBy} {x.teacher.full_name}
+                    </span>
+                  ) : null}
+                  {x.reason ? <span className="text-slate-700">“{x.reason}”</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Card>
+
       <Card className="overflow-x-auto">
         {(events ?? []).length === 0 ? (
           <p className="p-5 text-sm text-slate-600">{L.noEvents}</p>
@@ -199,7 +266,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
               {(events ?? []).map((e) => (
                 <tr
                   key={e.id}
-                  className={e.severity === "review_required" ? "bg-red-50/60" : e.severity === "warning" ? "bg-amber-50/40" : undefined}
+                  className={e.severity === "review_required" ? "bg-red-50/60" : e.severity === "warning" ? "bg-red-50/40" : undefined}
                   data-testid="timeline-row"
                 >
                   <td className="px-4 py-1.5 font-mono text-xs whitespace-nowrap tabular-nums">

@@ -41,7 +41,7 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
 
   const { data: session } = await supabase
     .from("examination_sessions")
-    .select("id, status, started_at, deadline_at, submitted_at")
+    .select("id, status, started_at, deadline_at, extra_seconds, submitted_at")
     .eq("examination_id", examId)
     .eq("student_id", user.id)
     .maybeSingle();
@@ -206,7 +206,7 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
                   </p>
                   <p>
                     <span className="text-slate-500">{s.deadline}: </span>
-                    {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at), locale)}
+                    {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds), locale)}
                   </p>
                   {session.status === "submitted" && session.submitted_at ? (
                     <p data-testid="submitted-at">

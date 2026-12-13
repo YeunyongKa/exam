@@ -22,9 +22,12 @@ import {
   Save,
   Send,
   Sun,
+  WifiOff,
+  X,
 } from "lucide-react";
 import {
   finishExam,
+  getSessionTiming,
   previewLogicAnswer,
   saveAnswer,
   saveLogicAnswer,
@@ -59,6 +62,15 @@ import {
   type LogicContent,
   type QuestionType,
 } from "@/lib/exam/logic";
+import {
+  backupsToRestore,
+  clearBackup,
+  isRetryableSaveError,
+  pruneBackups,
+  readBackup,
+  updateBackup,
+  type BackupEntry,
+} from "@/lib/exam/local-backup";
 
 export type WorkspaceQuestion = {
   id: string;
@@ -111,6 +123,11 @@ export type WorkspaceProps = {
   proctorLabels: Dictionary["proctor"];
 };
 
+type InnerProps = WorkspaceProps & {
+  /** Unsaved answers found in this browser's backup, to put back into the editor. */
+  restored?: Record<string, BackupEntry>;
+};
+
 const NO_RULES: ProctorRules = {
   requireFullscreen: false,
   maxTabSwitchWarnings: 0,
@@ -129,8 +146,83 @@ type Baseline = { lang: string; code: string };
 
 const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 22, 24];
 const PREFS_KEY = "exam-editor-prefs";
+/** Code answers save themselves this long after the student stops typing. */
+const CODE_AUTOSAVE_MS = 3000;
+/** Unsaved answers are copied to this browser this long after a change. */
+const BACKUP_DELAY_MS = 400;
+/** Failed saves (no internet, server busy) are tried again this often. */
+const RETRY_MS = 10_000;
 
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The examination workspace. During a running examination it first reads
+ * this browser's backup of unsaved answers (only possible after the page has
+ * loaded in the browser), then opens the workspace with them restored.
+ */
 export function ExamWorkspace(props: WorkspaceProps) {
+  const { mode, session, questions, languages } = props;
+  const sessionId = session?.id ?? null;
+  const needsBackup = mode === "exam" && sessionId !== null;
+  const [restored, setRestored] = useState<Record<string, BackupEntry> | undefined>(undefined);
+  useEffect(() => {
+    if (!needsBackup || !sessionId) return;
+    const storage = browserStorage();
+    if (storage) pruneBackups(storage);
+    const backup = storage ? readBackup(storage, sessionId) : null;
+    const server = Object.fromEntries(
+      questions.map((q) => {
+        const a = props.answers[q.id];
+        if (!a) return [q.id, undefined];
+        const code = q.content ? JSON.stringify(coerceAnswer(q.content, a.answer)) : a.sourceCode;
+        return [
+          q.id,
+          { lang: q.content ? LOGIC_KEY : (a.languageKey ?? ""), code, revision: a.revision, savedAtMs: Date.parse(a.savedAt) || 0 },
+        ];
+      }),
+    );
+    const found = backupsToRestore(backup, server, (qid, e) => {
+      const q = questions.find((x) => x.id === qid);
+      if (!q) return false;
+      if (q.content) {
+        if (e.lang !== LOGIC_KEY) return false;
+        try {
+          JSON.parse(e.code);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return languages.some((l) => l.key === e.lang);
+    });
+    // Entries that are not restored (already saved, or older than the server) are dropped.
+    if (storage && backup) {
+      const drop = Object.keys(backup.answers).filter((qid) => !found[qid]);
+      if (drop.length) updateBackup(storage, sessionId, { remove: drop });
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only backup is read after hydration
+    setRestored(found);
+    // Read once when the workspace opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsBackup, sessionId]);
+
+  if (needsBackup && restored === undefined) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-slate-100 text-slate-600" data-testid="workspace-loading">
+        <Loader2 className="size-6 animate-spin" aria-hidden />
+      </div>
+    );
+  }
+  return <Workspace {...props} restored={restored} />;
+}
+
+function Workspace(props: InnerProps) {
   const { mode, languages, questions, labels: L, judgeLabels: JL, errors, session, locale } = props;
   const [index, setIndex] = useState(0);
   const question = questions[index];
@@ -144,10 +236,19 @@ export function ExamWorkspace(props: WorkspaceProps) {
     const l: Record<string, string> = {};
     for (const q of questions) {
       const saved = props.answers[q.id];
+      const back = props.restored?.[q.id];
       if (q.content) {
         // Code-logic question: the answer is JSON, compared as text for "unsaved".
         const json = JSON.stringify(coerceAnswer(q.content, saved?.answer));
-        d[q.id] = { [LOGIC_KEY]: json };
+        let draft = json;
+        if (back) {
+          try {
+            draft = JSON.stringify(coerceAnswer(q.content, JSON.parse(back.code)));
+          } catch {
+            // unreadable backup: keep the server answer
+          }
+        }
+        d[q.id] = { [LOGIC_KEY]: draft };
         l[q.id] = LOGIC_KEY;
         b[q.id] = { lang: LOGIC_KEY, code: saved ? json : JSON.stringify(emptyAnswer(q.content)) };
         continue;
@@ -159,6 +260,11 @@ export function ExamWorkspace(props: WorkspaceProps) {
       );
       l[q.id] = initialLanguage(languages, saved?.languageKey ?? null);
       b[q.id] = { lang: l[q.id], code: d[q.id][l[q.id]] ?? "" };
+      if (back && languages.some((x) => x.key === back.lang)) {
+        // Unsaved code from this browser's backup; the baseline stays the server's.
+        d[q.id][back.lang] = back.code;
+        l[q.id] = back.lang;
+      }
     }
     return { drafts: d, baselines: b, langs: l };
   });
@@ -180,7 +286,15 @@ export function ExamWorkspace(props: WorkspaceProps) {
     langRef.current = langByQ;
   }, [langByQ]);
 
-  const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  const [dirty, setDirty] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(Object.keys(props.restored ?? {}).map((qid) => [qid, true])),
+  );
+  const [restoredCount, setRestoredCount] = useState(() => Object.keys(props.restored ?? {}).length);
+  // Server revision of each answer, so a backup knows what it was based on.
+  const serverRev = useRef<Record<string, number>>(
+    Object.fromEntries(Object.entries(props.answers).map(([qid, a]) => [qid, a.revision])),
+  );
+  const [offline, setOffline] = useState(false);
   const [status, setStatus] = useState<Record<string, SaveStatus>>(() =>
     Object.fromEntries(
       Object.entries(props.answers).map(([qid, a]) => [qid, { state: "idle", savedAt: a.savedAt } as SaveStatus]),
@@ -232,19 +346,58 @@ export function ExamWorkspace(props: WorkspaceProps) {
   // --- Server-authoritative countdown ---
   const serverNowMs = useMemo(() => new Date(props.serverNow).getTime(), [props.serverNow]);
   const [clock, setClock] = useState<{ now: number; offset: number } | null>(null);
+  // Server time - browser time, measured when the page opens and again on
+  // every timing check.
+  const offsetRef = useRef<number | null>(null);
   useEffect(() => {
-    // Server time - browser time, measured once when the page opens.
-    const offset = serverNowMs - Date.now();
-    const tick = () => setClock({ now: Date.now(), offset });
+    offsetRef.current = serverNowMs - Date.now();
+    const tick = () => setClock({ now: Date.now(), offset: offsetRef.current ?? 0 });
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [serverNowMs]);
+
+  // The teacher can give this student extra time (or reopen the session)
+  // while the page is open: ask the server now and then, and right after the
+  // time runs out, so the countdown follows without a reload.
+  const [closesAt, setClosesAt] = useState(session?.closesAt ?? "");
+  const [extendedTo, setExtendedTo] = useState<string | null>(null);
+  const timingSessionId = mode === "preview" ? null : (session?.id ?? null);
+  const checkTiming = useCallback(async () => {
+    if (!timingSessionId) return;
+    let r: Awaited<ReturnType<typeof getSessionTiming>>;
+    try {
+      r = await getSessionTiming({ sessionId: timingSessionId });
+    } catch {
+      return; // offline: try again at the next check
+    }
+    if (!r.ok) return;
+    offsetRef.current = new Date(r.serverNow).getTime() - Date.now();
+    if (mode === "readonly") {
+      // Reopened by the teacher: load the page again as a running examination.
+      if (r.running) router.refresh();
+      return;
+    }
+    if (r.status !== "in_progress") return;
+    setClosesAt((prev) => {
+      if (new Date(r.closesAt).getTime() > new Date(prev).getTime()) {
+        setExtendedTo(r.closesAt);
+        return r.closesAt;
+      }
+      return prev;
+    });
+  }, [timingSessionId, mode, router]);
+  useEffect(() => {
+    if (!timingSessionId) return;
+    const id = setInterval(() => void checkTiming(), 30_000);
+    return () => clearInterval(id);
+  }, [timingSessionId, checkTiming]);
+
   const remaining =
     session && mode === "exam"
       ? clock === null
-        ? remainingMs(session.closesAt, serverNowMs, 0)
-        : remainingMs(session.closesAt, clock.now, clock.offset)
+        ? remainingMs(closesAt, serverNowMs, 0)
+        : remainingMs(closesAt, clock.now, clock.offset)
       : null;
   const expired = mode === "exam" && remaining !== null && remaining <= 0;
   const editable = mode === "preview" || (mode === "exam" && !expired && !finishing);
@@ -264,10 +417,14 @@ export function ExamWorkspace(props: WorkspaceProps) {
     questionId: question?.id,
     labels: props.proctorLabels,
   });
-  // Time is up: the rules no longer apply, so give the screen back.
+  // Time is up: the rules no longer apply, so give the screen back. Ask once
+  // more whether the teacher has just added time.
   useEffect(() => {
-    if (expired) void exitFullscreen(document);
-  }, [expired]);
+    if (!expired) return;
+    void exitFullscreen(document);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state changes only after the server answers
+    void checkTiming();
+  }, [expired, checkTiming]);
 
   // --- Saving ---
   const inFlight = useRef<Record<string, boolean>>({});
@@ -279,6 +436,45 @@ export function ExamWorkspace(props: WorkspaceProps) {
     const code = drafts.current[qid]?.[lang] ?? "";
     return !base || base.lang !== lang || base.code !== code;
   }, []);
+
+  // --- Backup of unsaved answers in this browser (see lib/exam/local-backup) ---
+  const backupPending = useRef<Set<string>>(new Set());
+  const backupTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastError = useRef<Record<string, string | undefined>>({});
+  const flushBackup = useCallback(() => {
+    clearTimeout(backupTimer.current);
+    backupTimer.current = undefined;
+    const qids = [...backupPending.current];
+    backupPending.current.clear();
+    if (mode !== "exam" || !session || qids.length === 0) return;
+    const storage = browserStorage();
+    if (!storage) return;
+    const set: Record<string, BackupEntry> = {};
+    const remove: string[] = [];
+    for (const qid of qids) {
+      if (isDirty(qid)) {
+        const lang = langRef.current[qid];
+        set[qid] = {
+          lang,
+          code: drafts.current[qid]?.[lang] ?? "",
+          baseRevision: serverRev.current[qid] ?? 0,
+          editedAt: Date.now() + (offsetRef.current ?? 0),
+        };
+      } else {
+        remove.push(qid);
+      }
+    }
+    updateBackup(storage, session.id, { set, remove });
+  }, [mode, session, isDirty]);
+  const scheduleBackup = useCallback(
+    (qid: string) => {
+      if (mode !== "exam") return;
+      backupPending.current.add(qid);
+      if (backupTimer.current === undefined) backupTimer.current = setTimeout(flushBackup, BACKUP_DELAY_MS);
+    },
+    [mode, flushBackup],
+  );
+  useEffect(() => () => clearTimeout(backupTimer.current), []);
 
   const save = useCallback(
     async (qid: string): Promise<void> => {
@@ -306,10 +502,16 @@ export function ExamWorkspace(props: WorkspaceProps) {
           }
           if (!result.ok) {
             const error = result.error;
+            lastError.current[qid] = error;
             setStatus((s) => ({ ...s, [qid]: { ...s[qid], state: "error", error } }));
             break;
           }
+          lastError.current[qid] = undefined;
           baselines.current[qid] = { lang, code };
+          serverRev.current[qid] = result.revision;
+          // Saved: the browser copy is removed (or rewritten if typing went on).
+          backupPending.current.add(qid);
+          flushBackup();
           const savedAt = result.savedAt;
           setStatus((s) => ({ ...s, [qid]: { state: "idle", savedAt } }));
           setDirty((d) => ({ ...d, [qid]: isDirty(qid) }));
@@ -319,7 +521,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
         inFlight.current[qid] = false;
       }
     },
-    [session, isDirty, isLogic],
+    [session, isDirty, isLogic, flushBackup],
   );
 
   const saveAllDirty = useCallback(() => {
@@ -339,23 +541,80 @@ export function ExamWorkspace(props: WorkspaceProps) {
       drafts.current[qid] = { [LOGIC_KEY]: JSON.stringify(answer) };
       setDirty((d) => ({ ...d, [qid]: isDirty(qid) }));
       if (mode !== "exam") return;
+      scheduleBackup(qid);
       clearTimeout(logicTimers.current[qid]);
       logicTimers.current[qid] = setTimeout(() => void save(qid), 1200);
     },
-    [mode, isDirty, save],
+    [mode, isDirty, save, scheduleBackup],
   );
   useEffect(() => {
     const timers = logicTimers.current;
     return () => Object.values(timers).forEach(clearTimeout);
   }, []);
 
+  // Code answers too save themselves a few seconds after the student stops typing.
+  const autosaveSoon = useCallback(
+    (qid: string) => {
+      if (mode !== "exam") return;
+      scheduleBackup(qid);
+      clearTimeout(logicTimers.current[qid]);
+      logicTimers.current[qid] = setTimeout(() => void save(qid), CODE_AUTOSAVE_MS);
+    },
+    [mode, save, scheduleBackup],
+  );
+
+  // Answers restored from this browser are sent to the server right away.
+  const restoredOnOpen = useRef(Object.keys(props.restored ?? {}).length > 0);
+  useEffect(() => {
+    if (restoredOnOpen.current) {
+      restoredOnOpen.current = false;
+      saveAllDirty();
+    }
+  }, [saveAllDirty]);
+
+  // Internet lost / back: show it, and resend unsaved answers when it returns.
+  useEffect(() => {
+    if (mode !== "exam") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only state after hydration
+    setOffline(navigator.onLine === false);
+    const onOnline = () => {
+      setOffline(false);
+      saveAllDirty();
+    };
+    const onOffline = () => setOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [mode, saveAllDirty]);
+
+  // A save that failed for a passing reason (no internet, server busy) is tried again.
+  useEffect(() => {
+    if (mode !== "exam") return;
+    const id = setInterval(() => {
+      if (!canSaveRef.current || navigator.onLine === false) return;
+      for (const q of questions) {
+        const err = lastError.current[q.id];
+        if (err !== undefined && isRetryableSaveError(err) && isDirty(q.id)) void save(q.id);
+      }
+    }, RETRY_MS);
+    return () => clearInterval(id);
+  }, [mode, questions, isDirty, save]);
+
   // Save when the student leaves the tab or window.
   useEffect(() => {
     if (mode !== "exam") return;
     const onHide = () => {
-      if (document.visibilityState === "hidden") saveAllDirty();
+      if (document.visibilityState === "hidden") {
+        flushBackup();
+        saveAllDirty();
+      }
     };
+    const onPageHide = () => flushBackup();
     const onUnload = (e: BeforeUnloadEvent) => {
+      flushBackup();
       if (canSaveRef.current && questions.some((q) => isDirty(q.id))) {
         saveAllDirty();
         e.preventDefault();
@@ -363,14 +622,20 @@ export function ExamWorkspace(props: WorkspaceProps) {
     };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("pagehide", onPageHide);
     };
-  }, [mode, questions, isDirty, saveAllDirty]);
+  }, [mode, questions, isDirty, saveAllDirty, flushBackup]);
 
   // Last save a few seconds before time is up.
   const finalSaveDone = useRef(false);
+  useEffect(() => {
+    // Extra time: the last save happens again before the new end.
+    finalSaveDone.current = false;
+  }, [closesAt]);
   useEffect(() => {
     if (mode === "exam" && remaining !== null && remaining <= 5000 && remaining > 0 && !finalSaveDone.current) {
       finalSaveDone.current = true;
@@ -411,6 +676,11 @@ export function ExamWorkspace(props: WorkspaceProps) {
       return;
     }
     canSaveRef.current = false;
+    // Handed in: nothing is left to restore on this computer.
+    clearTimeout(backupTimer.current);
+    backupPending.current.clear();
+    const storage = browserStorage();
+    if (storage) clearBackup(storage, session.id);
     void exitFullscreen(document);
     router.replace(`${props.exitHref}?submitted=1`);
     router.refresh();
@@ -420,6 +690,9 @@ export function ExamWorkspace(props: WorkspaceProps) {
   const lang = langByQ[question.id];
   const langOption = languages.find((l) => l.key === lang) ?? languages[0];
   const st = status[question.id];
+  const networkTrouble = questions.some(
+    (q) => dirty[q.id] && status[q.id]?.state === "error" && status[q.id]?.error === "network",
+  );
 
   const goTo = (i: number) => {
     if (i === index) return;
@@ -434,6 +707,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
     drafts.current[question.id][lang] = value;
     const d = isDirty(question.id);
     if (d !== Boolean(dirty[question.id])) setDirty((s) => ({ ...s, [question.id]: d }));
+    autosaveSoon(question.id);
   };
 
   const changeLanguage = (key: string) => {
@@ -441,6 +715,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
     langRef.current = { ...langRef.current, [question.id]: key };
     setDirty((s) => ({ ...s, [question.id]: isDirty(question.id) }));
     setLanguageNote(true);
+    autosaveSoon(question.id);
   };
 
   const canRun = mode === "preview" || (mode === "exam" && !expired);
@@ -490,6 +765,9 @@ export function ExamWorkspace(props: WorkspaceProps) {
       setSubmissions((s) => ({ ...s, [qid]: sub }));
       // The submitted code is also stored as the latest saved answer.
       baselines.current[qid] = { lang, code };
+      lastError.current[qid] = undefined;
+      backupPending.current.add(qid);
+      flushBackup();
       setStatus((s) => ({ ...s, [qid]: { state: "idle", savedAt: sub.submittedAt } }));
       setDirty((d) => ({ ...d, [qid]: isDirty(qid) }));
     } else {
@@ -517,7 +795,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
     expired || tone === "danger"
       ? "bg-red-600 text-white"
       : tone === "warning"
-        ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+        ? "bg-red-100 text-red-800 ring-1 ring-red-300"
         : "bg-slate-100 text-slate-900";
 
   return (
@@ -612,12 +890,49 @@ export function ExamWorkspace(props: WorkspaceProps) {
             : L.readOnlyNote}
         </p>
       ) : expired ? (
-        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-sm font-medium text-red-800" data-testid="time-up">
+        <p role="alert" className="border-b border-red-700 bg-red-600 px-4 py-1.5 text-sm font-semibold text-white" data-testid="time-up">
           {L.timeUpNote}
+        </p>
+      ) : extendedTo ? (
+        <p role="status" className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-sm font-medium text-emerald-900" data-testid="time-extended">
+          <span>{t(L.timeExtended, { time: timeFmt.format(new Date(extendedTo)) })}</span>
+          <button type="button" className="text-xs text-emerald-800 underline" onClick={() => setExtendedTo(null)}>
+            {L.dismiss}
+          </button>
         </p>
       ) : null}
 
       {proctor.unsupportedNote}
+
+      {mode === "exam" && !expired && (offline || networkTrouble) ? (
+        <p
+          role="alert"
+          className="flex items-center gap-2 border-b border-red-300 bg-red-600 px-4 py-2 text-sm font-medium text-white"
+          data-testid="offline-banner"
+        >
+          <WifiOff className="size-4 shrink-0" aria-hidden />
+          {L.offlineBanner}
+        </p>
+      ) : null}
+      {mode === "exam" && restoredCount > 0 ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 border-b border-blue-200 bg-blue-50 px-4 py-1.5 text-sm text-blue-900"
+          data-testid="restored-note"
+        >
+          <RotateCcw className="size-4 shrink-0" aria-hidden />
+          <span className="flex-1">{t(L.restoredNote, { n: restoredCount })}</span>
+          <button
+            type="button"
+            onClick={() => setRestoredCount(0)}
+            className="rounded p-1 hover:bg-blue-100"
+            aria-label={L.dismiss}
+            title={L.dismiss}
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Question navigation */}
@@ -1111,6 +1426,13 @@ function SaveIndicator({
         {L.saving}
       </span>
     );
+  } else if (status?.state === "error" && status.error === "network" && dirty) {
+    content = (
+      <span className="inline-flex items-center gap-1 font-medium text-red-700" title={L.savedLocallyHint}>
+        <WifiOff className="size-4" aria-hidden />
+        {L.savedLocally}
+      </span>
+    );
   } else if (status?.state === "error") {
     content = (
       <span className="inline-flex items-center gap-1 text-red-700" title={errors[status.error ?? "server"] ?? errors.server}>
@@ -1120,7 +1442,7 @@ function SaveIndicator({
     );
   } else if (dirty) {
     content = (
-      <span className="inline-flex items-center gap-1 text-amber-700">
+      <span className="inline-flex items-center gap-1 font-medium text-red-700">
         <AlertTriangle className="size-4" aria-hidden />
         {L.unsaved}
       </span>
@@ -1281,13 +1603,13 @@ function FinishDialog(props: {
         ) : null}
         <div className="mt-4 space-y-2 text-sm">
           {checklist.unanswered.length > 0 ? (
-            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-unanswered">
+            <p className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-unanswered">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{t(L.finishUnanswered, { n: checklist.unanswered.length, list: list(checklist.unanswered) })}</span>
             </p>
           ) : null}
           {checklist.notSubmitted.length > 0 ? (
-            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-not-submitted">
+            <p className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-not-submitted">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{t(L.finishNotSubmitted, { n: checklist.notSubmitted.length, list: list(checklist.notSubmitted) })}</span>
             </p>
@@ -1300,7 +1622,7 @@ function FinishDialog(props: {
           ) : null}
           <p className="text-slate-700">{L.finishWarning}</p>
           {props.error ? (
-            <p role="alert" className="flex gap-2 rounded-md bg-red-50 p-2 text-red-800" data-testid="finish-error">
+            <p role="alert" className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-error">
               <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{props.errors[props.error] ?? props.errors.server}</span>
             </p>

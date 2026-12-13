@@ -9,7 +9,7 @@ export function LocaleToggle({ locale, label, back }: { locale: Locale; label: s
       {back ? <input type="hidden" name="back" value={back} /> : null}
       <button
         type="submit"
-        className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+        className="inline-flex items-center gap-1.5 rounded-md bg-sky-50 px-2.5 py-1.5 text-sm font-medium text-sky-800 ring-1 ring-inset ring-sky-200 hover:bg-sky-100"
       >
         <Languages className="size-4" aria-hidden />
         {label}

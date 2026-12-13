@@ -154,9 +154,22 @@ Migration: `20261212000700_exam_proctoring.sql` (รันหลัง migration
 | ข้อจำกัด | เป็นการตรวจจากเบราว์เซอร์ ป้องกันคนที่ตั้งใจโกงด้วยอุปกรณ์อื่นหรือแก้โค้ดในเบราว์เซอร์ไม่ได้ ใช้เป็นหลักฐานประกอบการพิจารณา ถ้าต้องการล็อกเครื่องจริงต้องใช้ Safe Exam Browser (ยังไม่ทำ) |
 | Tests | Unit เพิ่ม 11 (`tests/unit/proctoring.test.ts`), database `tests/db/proctoring.test.ts` 9 tests |
 
-## 1.9 Safe Exam Browser (SEB)
+## 1.9 เพิ่มเวลาสอบให้นักศึกษารายคน
 
-Migration: `20261213000100_safe_exam_browser.sql` (รันหลัง `20261212000700_exam_proctoring.sql`; เพิ่มคอลัมน์ `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants`, trigger 3 ตัว และเอาบรรทัดที่ปฏิเสธการสอบ SEB ทุกครั้งออกจาก RPC `start_examination_session` ไม่แก้/ลบข้อมูลเดิม รันซ้ำได้)
+Migration: `20261213000500_session_time_extensions.sql` (รันหลัง `20261212000700`; เพิ่มคอลัมน์ `examination_sessions.extra_seconds` ตาราง `session_time_extensions` และฟังก์ชัน ไม่แก้/ลบข้อมูลเดิม รันซ้ำได้)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| ที่ไหน | หน้า **ไทม์ไลน์พฤติกรรม** ของนักศึกษาแต่ละคน (พฤติกรรมระหว่างสอบ → ไทม์ไลน์) มีการ์ด **เพิ่มเวลาสอบให้นักศึกษาคนนี้** ใส่จำนวนนาที (1–600, มีปุ่ม +5/+10/+15/+30) และเหตุผล |
+| กำลังสอบอยู่ | นาทีที่เพิ่มต่อจากเวลาที่เหลือ เกินเวลาสิ้นสุดของการสอบได้ หน้าสอบของนักศึกษาถามเซิร์ฟเวอร์ทุก 30 วินาที (และทันทีที่หมดเวลา) ตัวนับเวลาจึงเพิ่มเองพร้อมแถบแจ้ง ไม่ต้องรีโหลด |
+| หมดเวลาแล้ว / ส่งแล้ว | ปุ่มเปลี่ยนเป็น **เปิดให้สอบต่อ** นับนาทีจากตอนนี้ คำตอบเดิมอยู่ครบ หน้าที่เปิดค้างไว้กลับเป็นหน้าสอบเอง การสอบที่ถูกยุติ (terminated) หรือไม่ได้เผยแพร่อยู่ เพิ่มเวลาไม่ได้ |
+| ฝั่งเซิร์ฟเวอร์ | `public.extend_examination_session` (เฉพาะอาจารย์ของการสอบและแอดมิน) กฎเวลาปิดเดียวทุกจุด `private.session_closes_at = least(deadline_at, end_at + extra_seconds)` ใช้ในการบันทึกคำตอบ Run/Submit ส่งข้อสอบ บันทึกพฤติกรรม และการแสดงคะแนน ถ้าเลื่อนเวลาสิ้นสุดของการสอบให้เร็วขึ้น คนที่ได้เวลาเพิ่มก็ปิดเร็วขึ้นเท่ากัน |
+| บันทึก | ทุกครั้งมีแถวใน `session_time_extensions` (ใคร กี่นาที เหตุผล เวลาเดิม/ใหม่ เปิดให้สอบต่อหรือไม่) แสดงในไทม์ไลน์ และ `audit_logs` action `exam.session_time_extended` หน้า **พฤติกรรมระหว่างสอบ** มีป้าย +N นาที |
+| Tests | Unit เพิ่ม 1, database 8 (`tests/db/time-extension.test.ts`), browser E2E `npm run test:e2e:time-extension` 7 checks |
+
+## 1.10 Safe Exam Browser (SEB)
+
+Migration: `20261213000600_safe_exam_browser.sql` (รันหลัง `20261213000500_session_time_extensions.sql`; เพิ่มคอลัมน์ `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants`, trigger 3 ตัว และเอาบรรทัดที่ปฏิเสธการสอบ SEB ทุกครั้งออกจาก RPC `start_examination_session` ไม่แก้/ลบข้อมูลเดิม รันซ้ำได้)
 
 การสอบที่ติ๊ก **ต้องใช้ Safe Exam Browser** ใช้งานได้จริงแล้ว (ก่อนหน้านี้เริ่มสอบไม่ได้เลย)
 
@@ -174,7 +187,7 @@ Migration: `20261213000100_safe_exam_browser.sql` (รันหลัง `202612
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
 - Supabase project (ฟรีได้) — หรือ Docker สำหรับรัน Supabase แบบ local
-- Judge0 (Phase 4): self-host บนเครื่อง/VM ของมหาวิทยาลัย (แนะนำสำหรับสอบจริง) หรือ Judge0 CE บน RapidAPI (สำหรับทดลอง) — ดูหัวข้อ 4.1
+- Judge0 (Phase 4): Judge0 CE บน RapidAPI (ง่ายที่สุด จ่ายตามใช้) หรือ self-host บน VM ของมหาวิทยาลัย — ดูหัวข้อ 4.1
 
 ## 3. ติดตั้งแบบ Local (แนะนำสำหรับพัฒนา)
 
@@ -247,20 +260,28 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `JUDGE0_MAX_CPU_SECONDS` / `JUDGE0_MAX_WALL_SECONDS` / `JUDGE0_MAX_MEMORY_KB` | (ไม่บังคับ) เพดานที่ Judge0 ยอมรับ ค่าเริ่มต้น 15 / 20 / 512000 ตามค่า default ของ Judge0 ถ้าอาจารย์ตั้ง limit สูงกว่านี้ ระบบจะลดให้เท่าเพดาน |
 | `JUDGE0_TIMEOUT_SECONDS` | (ไม่บังคับ) รอผลนานสุด ค่าเริ่มต้น 60 วินาที |
 
-**ทางเลือก A — Self-host (แนะนำสำหรับสอบจริง 30–50 คน)**
-1. เตรียม VM Linux (Ubuntu 22.04, 4 vCPU / 8 GB RAM ขึ้นไป) ที่ใช้ **cgroup v1** (Judge0 1.13.x ยังไม่รองรับ cgroup v2: แก้ `/etc/default/grub` ให้มี `GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"` แล้ว `sudo update-grub && sudo reboot`)
+**ควรเลือกแบบไหน:** เริ่มด้วย **ทางเลือก A (RapidAPI)** ง่ายที่สุด ไม่ต้องดูแลเครื่อง ใช้เวลาตั้งค่า 10 นาที จ่ายตามจำนวนที่ใช้ ถ้าใช้สอบบ่อยหรือหลายวิชาจนค่าใช้จ่ายสูง ค่อยขอ VM จากฝ่าย IT ของมหาวิทยาลัยแล้วย้ายไป **ทางเลือก B (self-host)** โดยเปลี่ยนแค่ env 2 ตัว ไม่ต้องแก้โค้ด
+
+**ประมาณการใช้งาน:** Judge0 นับ 1 submission ต่อ 1 test case ที่รัน: กด Run Code 1 ครั้ง = จำนวน test case ตัวอย่างของข้อนั้น, กด Submit 1 ครั้ง = จำนวน test case ทั้งหมดของข้อนั้น ตัวอย่าง นักศึกษา 40 คน × 5 ข้อ × (Run 10 ครั้ง × 3 ตัวอย่าง + Submit 2 ครั้ง × 10 test case) ≈ 10,000 submission ต่อการสอบ 1 ครั้ง
+
+**ทางเลือก A — Judge0 CE บน RapidAPI (ง่ายที่สุด)**
+1. สมัครบัญชีที่ <https://rapidapi.com> แล้วเปิด <https://rapidapi.com/judge0-official/api/judge0-ce>
+2. แท็บ **Pricing** เลือกแผนแล้วกด **Subscribe** (ผูกบัตรเครดิต) ราคา ณ ปลายปี 2026: แผน Basic จ่ายตามจริงประมาณ US$0.0017 ต่อ submission (การสอบตามตัวอย่างข้างบน ≈ US$17), แผน Pro US$44.99/เดือน ได้ 2,000 submission/วัน (ไม่พอสำหรับวันสอบ 40 คน เกินแล้วคิดเพิ่ม) ตรวจราคาล่าสุดในหน้า Pricing ก่อนสมัคร
+3. แท็บ **Endpoints** คัดลอกค่า `X-RapidAPI-Key`
+4. ใน Vercel: Project → **Settings → Environment Variables** เพิ่ม `JUDGE0_URL` = `https://judge0-ce.p.rapidapi.com` และ `JUDGE0_API_KEY` = key ที่คัดลอกมา (เลือก Production) แล้ว **Deployments → … → Redeploy**
+
+**ทางเลือก B — Self-host (ไม่มีค่าบริการต่อครั้ง เหมาะเมื่อใช้บ่อย)**
+1. เตรียม VM Linux (Ubuntu 22.04, 4 vCPU / 8 GB RAM ขึ้นไป) ที่ใช้ **cgroup v1** (Judge0 1.13.1 ซึ่งยังเป็นรุ่นล่าสุด ไม่รองรับ cgroup v2: แก้ `/etc/default/grub` ให้มี `GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"` แล้ว `sudo update-grub && sudo reboot`)
 2. ติดตั้ง Docker แล้วดาวน์โหลด `judge0-v1.13.1.zip` จาก <https://github.com/judge0/judge0/releases/tag/v1.13.1> แล้วแตกไฟล์ (ขั้นตอนเต็มอยู่ในหน้า release นั้น)
 3. แก้ `judge0.conf`: ตั้ง `REDIS_PASSWORD`, `POSTGRES_PASSWORD` และ **`AUTHN_TOKEN=<สุ่มยาวๆ>`** (ถ้าไม่ตั้ง ใครก็ใช้ Judge0 ของเราได้) ถ้าเครื่องแรงพอเพิ่ม `COUNT=` (จำนวน worker) ได้
 4. `docker compose up -d db redis` รอ 10 วินาที แล้ว `docker compose up -d`
 5. ตั้ง HTTPS หน้า Judge0 (เช่น Caddy / Nginx + Let's Encrypt) ให้ Vercel เรียกได้ เปิดเฉพาะพอร์ต 443
 6. ทดสอบ: `curl -H "X-Auth-Token: <token>" https://<judge0>/about` ต้องได้ `{"version":"1.13.1",...}`
-7. ใส่ `JUDGE0_URL` และ `JUDGE0_API_KEY` ใน Vercel แล้ว redeploy
+7. ใส่ `JUDGE0_URL` และ `JUDGE0_API_KEY` (= `AUTHN_TOKEN`) ใน Vercel แล้ว Redeploy
 
-**ทางเลือก B — Judge0 CE บน RapidAPI (ทดลอง/สอบเล็ก)**
-1. สมัครที่ <https://rapidapi.com/judge0-official/api/judge0-ce> เลือกแผน (แผนฟรีจำกัดจำนวน request ต่อวันมาก ไม่พอสำหรับสอบจริง: 1 Run = 1 request ต่อ test case ตัวอย่าง, 1 Submit = 1 request ต่อ test case + การ poll ผล)
-2. ใส่ `JUDGE0_URL=https://judge0-ce.p.rapidapi.com` และ `JUDGE0_API_KEY=<X-RapidAPI-Key>`
+**ตรวจว่าใช้งานได้:** เข้าสู่ระบบด้วยบัญชีผู้ดูแลระบบ → หน้าหลักมีการ์ด **ระบบรันโค้ด (Judge0)** แสดงว่าใช้ RapidAPI หรือ self-host กด **ทดสอบการเชื่อมต่อ** ระบบจะรันโปรแกรม Python สั้นๆ จริง 1 ครั้ง ถ้าไม่ผ่านจะบอกสาเหตุเป็นภาษาไทย (ยังไม่ได้ Redeploy, key ผิด/ยังไม่ Subscribe, โควตาหมด, URL ผิด, language id ไม่ตรง) อาจารย์ดูสถานะได้ที่หน้า **ผลการตรวจคำตอบ** ของการสอบ และลอง **ตัวอย่างมุมมองนักศึกษา** → **ตรวจทุก test case**
 
-**ตรวจว่าใช้งานได้:** อาจารย์เปิดหน้าการสอบ → **ผลการตรวจคำตอบ** ด้านบนจะแสดง "Judge0: เชื่อมต่อได้ (เวอร์ชัน …)" แล้วลอง **ตัวอย่างมุมมองนักศึกษา** → **ตรวจทุก test case**
+ค่าที่วางใน Vercel ถ้ามีช่องว่าง/ขึ้นบรรทัดใหม่/เครื่องหมายคำพูดติดมา หรือ URL ไม่มี `https://` ระบบตัดและเติมให้เอง
 
 Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของคุณใช้ id อื่น (ดู `GET /languages`) ให้แก้ `programming_languages.judge0_language_id` ใน SQL Editor
 
@@ -278,7 +299,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `20261212000100_logic_questions.sql` | โจทย์วัด logic: `question_type`, `content`, ตาราง `question_answer_keys` (อาจารย์เท่านั้น), คอลัมน์ `answer` / `logic_feedback`, ฟังก์ชันตรวจ `private.grade_logic_answer`, RPC `save_logic_answer`, `preview_logic_answer`, `regrade_logic_submission` (service_role), ปรับ `exam_publish_problems`, `examination_submission_summary`, `duplicate_examination` |
 | `20261212000200_multiple_choice_type.sql` | เพิ่มค่า `multiple_choice` ใน enum `question_type` (แยกไฟล์เพราะ enum ใหม่ต้อง commit ก่อนใช้) |
 | `20261212000300_multiple_choice.sql` | เพิ่มการตรวจโจทย์ปรนัยใน `private.grade_logic_answer` |
-| `20261213000100_safe_exam_browser.sql` | Safe Exam Browser: `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants` (service role เท่านั้น), `private.seb_grant_ok`, trigger `enforce_seb_grant` บน `student_answers` / `submissions`, `enforce_seb_on_session_start` บน `examination_sessions`, `start_examination_session` ไม่ปฏิเสธการสอบ SEB เองอีก |
+| `20261213000600_safe_exam_browser.sql` | Safe Exam Browser: `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants` (service role เท่านั้น), `private.seb_grant_ok`, trigger `enforce_seb_grant` บน `student_answers` / `submissions`, `enforce_seb_on_session_start` บน `examination_sessions`, `start_examination_session` ไม่ปฏิเสธการสอบ SEB เองอีก |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -374,7 +395,7 @@ tests/unit, tests/db, tests/e2e
 - ถ้าอาจารย์เปิด "แสดงคะแนนให้นักศึกษา" ระหว่างสอบ นักศึกษาจะเห็นคะแนนและจำนวน hidden test case ที่ผ่านทันทีหลัง Submit (อาจใช้ลองผิดลองถูกได้) ปกติควรเปิดหลังสอบ
 - การขีดเส้นใต้ข้อผิดพลาดใน editor เป็นการตรวจแบบง่ายในเบราว์เซอร์ ข้อผิดพลาดจริง (SyntaxError, traceback) ได้จาก Run Code
 - ยังไม่มี auto-save เป็นระยะและการส่งอัตโนมัติเมื่อหมดเวลา (Phase 5) ตอนนี้บันทึกเมื่อกดบันทึก เปลี่ยนข้อ ออกจาก editor สลับแท็บ และก่อนหมดเวลา ถ้าเน็ตหลุดตอนบันทึกจะแสดง "บันทึกไม่สำเร็จ" ให้กดบันทึกอีกครั้ง
-- Safe Exam Browser: ดูข้อจำกัดในหัวข้อ 1.9 (เช่น Config Key คำนวณได้จากไฟล์ .seb ถ้าต้องการเข้มขึ้นให้ใส่ Browser Exam Key)
+- Safe Exam Browser: ดูข้อจำกัดในหัวข้อ 1.10 (เช่น Config Key คำนวณได้จากไฟล์ .seb ถ้าต้องการเข้มขึ้นให้ใส่ Browser Exam Key)
 - นำเข้านักศึกษาได้ครั้งละไม่เกิน 1,000 คน / 2 MB; ไฟล์ `.xls` แบบเก่าต้องบันทึกเป็น `.xlsx` ก่อน
 - อาจารย์สร้างบัญชีนักศึกษาได้เฉพาะผ่านการนำเข้าเข้ารายวิชาของตน และแก้ชื่อ/รีเซ็ตรหัสผ่านนักศึกษาไม่ได้ (ให้ admin ทำที่ `/admin/users`)
 - ลืมรหัสผ่าน: ให้ admin reset ใน `/admin/users` (นักศึกษาส่วนใหญ่ไม่มี email จริง จึงไม่ทำ reset ทาง email)

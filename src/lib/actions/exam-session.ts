@@ -202,3 +202,32 @@ export async function finishExam(input: unknown): Promise<FinishExamResult> {
   }
   return { ok: true, submittedAt: row.submitted_at };
 }
+
+export type SessionTimingResult =
+  | { ok: true; status: string; closesAt: string; running: boolean; serverNow: string }
+  | { ok: false; error: string };
+
+/**
+ * Status and closing time of the student's own session, on the database
+ * clock. The open examination page calls it now and then so extra time given
+ * by the teacher (or a reopened session) shows up without a reload.
+ */
+export async function getSessionTiming(input: unknown): Promise<SessionTimingResult> {
+  const user = await authorize("student");
+  if (!user) return { ok: false, error: "session" };
+  const sessionId =
+    input && typeof input === "object" ? (input as Record<string, unknown>).sessionId : undefined;
+  if (typeof sessionId !== "string" || !isUuid(sessionId)) return { ok: false, error: "session_not_found" };
+  if (!(await rateLimit(`exam-timing:${user.id}`, LIMITS.sessionTiming.limit, LIMITS.sessionTiming.windowSeconds))) {
+    return { ok: false, error: "rate_limited" };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("examination_session_timing", { p_session_id: sessionId });
+  const row = data?.[0];
+  if (error || !row) {
+    if (error) console.error("[getSessionTiming]", error.message);
+    return { ok: false, error: error ? "server" : "session_not_found" };
+  }
+  return { ok: true, status: row.status, closesAt: row.closes_at, running: row.running, serverNow: row.server_now };
+}

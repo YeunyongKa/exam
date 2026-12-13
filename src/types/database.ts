@@ -280,14 +280,14 @@ isOneToOne: true
                   ]
                 },"examination_sessions": {
                   Row: {
-                    "created_at": string,"deadline_at": string,"examination_id": string,"id": string,"ip_address": unknown,"last_heartbeat_at": string | null,"review_status": Database["public"]['Enums']["review_status"],"seb_verified": boolean,"started_at": string,"status": Database["public"]['Enums']["session_status"],"student_id": string,"submitted_at": string | null,"updated_at": string,"user_agent": string | null
+                    "created_at": string,"deadline_at": string,"examination_id": string,"extra_seconds": number,"id": string,"ip_address": unknown,"last_heartbeat_at": string | null,"review_status": Database["public"]['Enums']["review_status"],"seb_verified": boolean,"started_at": string,"status": Database["public"]['Enums']["session_status"],"student_id": string,"submitted_at": string | null,"updated_at": string,"user_agent": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deadline_at": string,"examination_id": string,"id"?: string,"ip_address"?: unknown,"last_heartbeat_at"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"seb_verified"?: boolean,"started_at"?: string,"status"?: Database["public"]['Enums']["session_status"],"student_id": string,"submitted_at"?: string | null,"updated_at"?: string,"user_agent"?: string | null
+                    "created_at"?: string,"deadline_at": string,"examination_id": string,"extra_seconds"?: number,"id"?: string,"ip_address"?: unknown,"last_heartbeat_at"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"seb_verified"?: boolean,"started_at"?: string,"status"?: Database["public"]['Enums']["session_status"],"student_id": string,"submitted_at"?: string | null,"updated_at"?: string,"user_agent"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"deadline_at"?: string,"examination_id"?: string,"id"?: string,"ip_address"?: unknown,"last_heartbeat_at"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"seb_verified"?: boolean,"started_at"?: string,"status"?: Database["public"]['Enums']["session_status"],"student_id"?: string,"submitted_at"?: string | null,"updated_at"?: string,"user_agent"?: string | null
+                    "created_at"?: string,"deadline_at"?: string,"examination_id"?: string,"extra_seconds"?: number,"id"?: string,"ip_address"?: unknown,"last_heartbeat_at"?: string | null,"review_status"?: Database["public"]['Enums']["review_status"],"seb_verified"?: boolean,"started_at"?: string,"status"?: Database["public"]['Enums']["session_status"],"student_id"?: string,"submitted_at"?: string | null,"updated_at"?: string,"user_agent"?: string | null
                   }
                   Relationships: [
                     {
@@ -401,6 +401,44 @@ isOneToOne: false
       columns: ["question_id"]
 isOneToOne: true
       referencedRelation: "examination_questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"session_time_extensions": {
+                  Row: {
+                    "created_at": string,"examination_id": string,"granted_by": string | null,"id": string,"minutes": number,"new_closes_at": string,"previous_closes_at": string,"previous_status": Database["public"]['Enums']["session_status"],"reason": string | null,"reopened": boolean,"session_id": string,"student_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"examination_id": string,"granted_by"?: string | null,"id"?: string,"minutes": number,"new_closes_at": string,"previous_closes_at": string,"previous_status": Database["public"]['Enums']["session_status"],"reason"?: string | null,"reopened"?: boolean,"session_id": string,"student_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"examination_id"?: string,"granted_by"?: string | null,"id"?: string,"minutes"?: number,"new_closes_at"?: string,"previous_closes_at"?: string,"previous_status"?: Database["public"]['Enums']["session_status"],"reason"?: string | null,"reopened"?: boolean,"session_id"?: string,"student_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "session_time_extensions_examination_id_fkey"
+      columns: ["examination_id"]
+isOneToOne: false
+      referencedRelation: "examinations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_time_extensions_granted_by_fkey"
+      columns: ["granted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_time_extensions_session_id_fkey"
+      columns: ["session_id"]
+isOneToOne: false
+      referencedRelation: "examination_sessions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "session_time_extensions_student_id_fkey"
+      columns: ["student_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -575,9 +613,19 @@ isOneToOne: false
 "examination_server_time":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"examination_session_timing":
+{ Args: { "p_session_id": string }; Returns: {
+              "closes_at": string,"running": boolean,"server_now": string,"status": Database["public"]['Enums']["session_status"]
+            }[]
+                           },
 "examination_submission_summary":
 { Args: { "p_session_id": string }; Returns: {
               "graded_at": string,"language_key": string,"max_score": number,"passed_count": number,"public_results": Json,"question_id": string,"score": number,"scores_visible": boolean,"status": Database["public"]['Enums']["submission_status"],"submission_id": string,"submitted_at": string,"total_count": number
+            }[]
+                           },
+"extend_examination_session":
+{ Args: { "p_minutes": number,"p_reason"?: string,"p_session_id": string }; Returns: {
+              "closes_at": string,"extra_seconds": number,"reopened": boolean,"status": Database["public"]['Enums']["session_status"]
             }[]
                            },
 "finish_examination_session":

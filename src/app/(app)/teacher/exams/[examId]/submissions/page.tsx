@@ -52,7 +52,7 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
     supabase
       .from("examination_sessions")
       .select(
-        `id, status, deadline_at, submitted_at, student:profiles (full_name, student_id),
+        `id, status, deadline_at, extra_seconds, submitted_at, student:profiles (full_name, student_id),
          submissions (id, question_id, status, final_score, max_score, passed_count, total_count, is_final)`,
       )
       .eq("examination_id", examId)

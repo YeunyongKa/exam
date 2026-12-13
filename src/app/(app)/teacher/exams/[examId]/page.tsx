@@ -125,14 +125,14 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
 
       {isLocked ? <Alert>{dict.exams.locked}</Alert> : null}
       {showProblems ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p className="font-medium">{dict.exams.notReady}</p>
-          <ul className="list-disc pl-5">
+        <Alert tone="warning">
+          <p className="font-semibold">{dict.exams.notReady}</p>
+          <ul className="list-disc pl-5 font-normal">
             {problems!.map((p) => (
               <li key={p}>{(dict.publishProblems as Record<string, string>)[p] ?? p}</li>
             ))}
           </ul>
-        </div>
+        </Alert>
       ) : null}
 
       <Card>
@@ -163,7 +163,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
                       {q.question_type !== "code" ? (
                         <span className="text-violet-700">{dict.logic.typeShort[q.question_type]}</span>
                       ) : q.test_cases.length === 0 ? (
-                        <span className="text-amber-700">{dict.questions.noTestCases}</span>
+                        <span className="font-medium text-red-700">{dict.questions.noTestCases}</span>
                       ) : (
                         t(dict.questions.testCases, { n: q.test_cases.length, hidden })
                       )}
