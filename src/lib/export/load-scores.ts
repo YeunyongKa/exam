@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { perStudentMaxScore } from "@/lib/exam/randomize";
 import { round2, type ExportExam, type ExportStudent } from "./scores";
 
 export type CourseScores = {
@@ -40,14 +41,15 @@ export async function loadCourseScores(
 
   const { data: examRows } = await db
     .from("examinations")
-    .select("id, title, status, start_at, examination_questions (max_score)")
+    .select("id, title, status, start_at, examination_questions (max_score, draw_group_id), examination_question_groups (id, draw_count)")
     .eq("course_id", courseId)
     .order("start_at", { ascending: true });
   const allExams = (examRows ?? []).map((e) => ({
     id: e.id,
     title: e.title,
     status: e.status,
-    maxScore: round2(e.examination_questions.reduce((s, q) => s + Number(q.max_score), 0)),
+    // Per student: with random groups each student answers only draw_count of a group.
+    maxScore: round2(perStudentMaxScore(e.examination_questions, e.examination_question_groups)),
   }));
   const wanted = examIds === null ? allExams.filter((e) => e.status !== "draft").map((e) => e.id) : examIds;
   const exams = allExams.filter((e) => wanted.includes(e.id)).map(({ id, title, maxScore }) => ({ id, title, maxScore }));

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Eye, Library, Lock, Pencil, Plus, Trash2, ShieldAlert } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Dices, Eye, Library, Lock, Pencil, Plus, Trash2, ShieldAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -21,6 +21,16 @@ import { DuplicateExamForm } from "./duplicate-form";
 import { SebSettingsForm } from "./seb-settings-form";
 import { SaveToBankForm } from "@/app/(app)/teacher/bank/forms";
 import { loadBankCategories } from "@/app/(app)/teacher/bank/data";
+import { deleteGroup } from "@/lib/actions/randomize";
+import { GroupCountForm, QuestionOrderForm } from "@/components/randomize-forms";
+import { DifficultyBadge } from "@/components/difficulty";
+import {
+  isDifficulty,
+  isQuestionOrder,
+  perStudentMaxScore,
+  perStudentQuestionCount,
+  type QuestionOrder,
+} from "@/lib/exam/randomize";
 
 export default async function ExamPage({ params }: PageProps<"/teacher/exams/[examId]">) {
   const user = await requireRole("teacher", "admin");
@@ -34,7 +44,8 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .select(
       `*, course:courses (id, code, name),
        examination_languages (language_key),
-       examination_questions (id, position, title, max_score, question_type, test_cases (is_hidden))`,
+       examination_questions (id, position, title, max_score, question_type, difficulty, draw_group_id, test_cases (is_hidden)),
+       examination_question_groups (id, label, draw_count, created_at)`,
     )
     .eq("id", examId)
     .maybeSingle();
@@ -55,7 +66,14 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
   ]);
 
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
-  const totalScore = questions.reduce((s, q) => s + Number(q.max_score), 0);
+  const groups = [...exam.examination_question_groups].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const groupName = new Map(
+    groups.map((g, i) => [g.id, g.label || t(dict.randomize.groupUnnamed, { n: i + 1 })]),
+  );
+  const totalScore = perStudentMaxScore(questions, groups);
+  const perStudentCount = perStudentQuestionCount(questions, groups);
+  const questionOrder: QuestionOrder = isQuestionOrder(exam.question_order) ? exam.question_order : "fixed";
+  const randomized = groups.length > 0 || questionOrder !== "fixed";
   const actions = availableStatusActions(exam.status);
   const confirm = { prompt: dict.common.confirm, yes: dict.common.yes, cancel: dict.common.cancel };
   const isLocked = locked === true;
@@ -88,7 +106,8 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
               start: formatDateTime(exam.start_at, locale),
               end: formatDateTime(exam.end_at, locale),
             })}{" "}
-            · {t(dict.exams.questionCount, { n: questions.length })} · {dict.exams.totalScore} {totalScore}
+            · {t(dict.exams.questionCount, { n: groups.length ? perStudentCount : questions.length })}
+            {groups.length ? ` (${dict.randomize.perStudentShort})` : ""} · {dict.exams.totalScore} {totalScore}
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
@@ -160,6 +179,9 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
             )
           }
         />
+        {randomized && questions.length > 0 ? (
+          <p className="border-b border-slate-100 bg-sky-50 px-5 py-2 text-xs text-sky-900">{dict.randomize.teacherOrderNote}</p>
+        ) : null}
         {questions.length > 0 ? (
           <ol className="divide-y divide-slate-100">
             {questions.map((q, i) => {
@@ -172,6 +194,14 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
                       {q.title}
                     </Link>
                     <p className="text-xs text-slate-500">
+                      {isDifficulty(q.difficulty) ? (
+                        <DifficultyBadge level={q.difficulty} labels={dict.randomize} className="mr-1.5" />
+                      ) : null}
+                      {q.draw_group_id ? (
+                        <span className="mr-1.5 rounded bg-sky-50 px-1.5 py-0.5 font-medium text-sky-800">
+                          {t(dict.randomize.inGroup, { name: groupName.get(q.draw_group_id) ?? "" })}
+                        </span>
+                      ) : null}
                       {t(dict.questions.points, { n: Number(q.max_score) })} ·{" "}
                       {q.question_type !== "code" ? (
                         <span className="text-violet-700">{dict.logic.typeShort[q.question_type]}</span>
@@ -238,6 +268,79 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
         ) : (
           <p className="px-5 py-6 text-sm text-slate-500">{dict.questions.none}</p>
         )}
+      </Card>
+
+      <Card>
+        <CardHeader title={dict.randomize.title} />
+        <div className="space-y-5 p-5" data-testid="randomize-card">
+          <p className="text-sm font-medium text-slate-800">
+            {groups.length ? dict.randomize.currentB : randomized ? dict.randomize.currentA : dict.randomize.currentNone}
+            {questions.length ? ` · ${t(dict.randomize.perStudent, { n: perStudentCount, score: totalScore })}` : ""}
+          </p>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{dict.randomize.modeA}</p>
+              <p className="text-sm text-slate-600">{dict.randomize.modeAHint}</p>
+              <QuestionOrderForm
+                examId={examId}
+                value={questionOrder}
+                locked={isLocked}
+                labels={dict.randomize}
+                errors={dict.errors}
+              />
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">{dict.randomize.modeB}</p>
+              <p className="text-sm text-slate-600">{dict.randomize.modeBHint}</p>
+              {groups.length ? (
+                <ul className="divide-y divide-slate-100 rounded-md border border-slate-200" data-testid="random-groups">
+                  {groups.map((g) => {
+                    const pool = questions.filter((q) => q.draw_group_id === g.id);
+                    const scores = [...new Set(pool.map((q) => Number(q.max_score)))];
+                    return (
+                      <li key={g.id} className="space-y-1.5 px-3 py-2">
+                        <p className="text-sm font-medium text-slate-900">{groupName.get(g.id)}</p>
+                        <p className={`text-xs ${pool.length < g.draw_count || scores.length > 1 ? "font-medium text-red-700" : "text-slate-500"}`}>
+                          {t(dict.randomize.groupLine, { count: g.draw_count, pool: pool.length, score: scores.join("/") || 0 })}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <GroupCountForm
+                            examId={examId}
+                            groupId={g.id}
+                            count={g.draw_count}
+                            locked={isLocked}
+                            labels={dict.randomize}
+                            errors={dict.errors}
+                          />
+                          {!isLocked ? (
+                            <ActionButton
+                              action={deleteGroup}
+                              fields={{ examId, groupId: g.id }}
+                              label={dict.randomize.deleteGroup}
+                              icon={<Trash2 className="size-4" aria-hidden />}
+                              variant="ghost"
+                              size="sm"
+                              confirm={confirm}
+                              errors={dict.errors}
+                            />
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-500">{dict.randomize.noGroups}</p>
+              )}
+              {!isLocked ? (
+                <Link href={`/teacher/exams/${examId}/bank#group`} className={buttonClass("secondary", "!py-1.5")} data-testid="add-random-group">
+                  <Dices className="size-4" aria-hidden />
+                  {dict.randomize.addGroup}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </Card>
 
       <Card>

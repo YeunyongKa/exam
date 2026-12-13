@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { perStudentMaxScore } from "@/lib/exam/randomize";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, CircleAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
@@ -42,12 +43,15 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
 
   const { data: exam } = await supabase
     .from("examinations")
-    .select("id, title, status, end_at, examination_questions (id, position, title, max_score, question_type)")
+    .select(
+      "id, title, status, end_at, examination_questions (id, position, title, max_score, question_type, draw_group_id), examination_question_groups (id, draw_count)",
+    )
     .eq("id", examId)
     .maybeSingle();
   if (!exam) notFound();
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
-  const maxTotal = questions.reduce((s, q) => s + Number(q.max_score), 0);
+  // Same for every student, also when each one gets their own questions.
+  const maxTotal = perStudentMaxScore(questions, exam.examination_question_groups);
   const hasCode = questions.some((q) => q.question_type === "code");
   const manualIds = new Set(questions.filter((q) => isManualType(q.question_type)).map((q) => q.id));
   const G = dict.grading;
@@ -57,7 +61,8 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
       .from("examination_sessions")
       .select(
         `id, status, deadline_at, extra_seconds, submitted_at, student:profiles (full_name, student_id),
-         submissions (id, question_id, status, final_score, manual_score, max_score, passed_count, total_count, is_final)`,
+         submissions (id, question_id, status, final_score, manual_score, max_score, passed_count, total_count, is_final),
+         examination_session_questions (question_id)`,
       )
       .eq("examination_id", examId)
       .eq("submissions.is_final", true),
@@ -160,6 +165,10 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
             <tbody className="divide-y divide-slate-100">
               {rows.map((s) => {
                 const byQ = new Map(s.submissions.filter((x) => x.is_final).map((x) => [x.question_id, x]));
+                // Questions this student got (all of them when the exam is not drawn per student).
+                const own = s.examination_session_questions.length
+                  ? new Set(s.examination_session_questions.map((x) => x.question_id))
+                  : null;
                 const total = [...byQ.values()].reduce((sum, x) => sum + Number(x.final_score ?? 0), 0);
                 return (
                   <tr key={s.id} data-testid="submission-row">
@@ -175,6 +184,18 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
                     </td>
                     {questions.map((q) => {
                       const sub = byQ.get(q.id);
+                      if (own && !own.has(q.id) && !sub) {
+                        return (
+                          <td
+                            key={q.id}
+                            className="bg-slate-50 px-4 py-2 text-center text-slate-300"
+                            title={dict.randomize.notAssigned}
+                            data-testid="not-assigned"
+                          >
+                            ·
+                          </td>
+                        );
+                      }
                       if (!sub) return <td key={q.id} className="px-4 py-2 text-center text-slate-400">–</td>;
                       const waiting = manualIds.has(q.id) && sub.manual_score === null;
                       return (

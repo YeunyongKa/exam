@@ -27,6 +27,7 @@ export default async function GiftImportPage() {
             typeLabels={dict.logic.typeShort}
             trueLabel={dict.logic.trueLabel}
             falseLabel={dict.logic.falseLabel}
+            levelLabels={dict.randomize}
             errors={dict.errors}
           />
         </div>

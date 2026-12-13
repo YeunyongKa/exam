@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
 import { sessionClosesAt, sessionIsRunning, sessionWaitsForStudent } from "@/lib/exam/workspace";
 import { StartExamForm } from "./start-exam-form";
+import { orderForSession } from "@/lib/exam/randomize";
 import { requestOrigin, sebDownloadPath } from "@/lib/seb/server";
 import { SebQuitButton } from "@/components/exam/seb";
 
@@ -57,7 +58,11 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
     auto_submitted: ws.sessionAutoSubmitted,
     terminated: ws.sessionTerminated,
   };
-  const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
+  // The student's own order (and own questions) once they have started.
+  const { data: sessionOrder } = session
+    ? await supabase.from("examination_session_questions").select("question_id, position").eq("session_id", session.id)
+    : { data: null };
+  const questions = orderForSession(exam.examination_questions, sessionOrder);
   const s = dict.studentExam;
 
   // Safe Exam Browser: sebs:// (or seb://) makes SEB download this
@@ -264,7 +269,7 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
             ))}
           </ol>
         ) : (
-          <p className="px-5 py-6 text-sm text-slate-500">{s.questionsHidden}</p>
+          <p className="px-5 py-6 text-sm text-slate-500">{phase === "notStarted" ? s.questionsHidden : dict.randomize.studentAfterStart}</p>
         )}
       </Card>
 

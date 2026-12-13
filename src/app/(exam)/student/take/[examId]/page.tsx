@@ -40,7 +40,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
     if (!session) redirect(`/student/exams/${examId}`);
   }
 
-  const loaded = await loadWorkspaceExam(examId);
+  const loaded = await loadWorkspaceExam(examId, session.id);
   if (!loaded || loaded.questions.length === 0) notFound();
   const { exam, languages, questions, serverNow } = loaded;
 

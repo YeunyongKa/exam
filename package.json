@@ -28,6 +28,7 @@
     "test:e2e:answer-key": "node tests/e2e/answer-key.mjs",
     "test:e2e:time-extension": "node tests/e2e/time-extension.mjs",
     "test:e2e:general": "node tests/e2e/general.mjs",
+    "test:e2e:randomize": "node tests/e2e/randomize.mjs",
     "loadtest": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.loadtest --import tsx scripts/load-test.ts"
   },
   "dependencies": {

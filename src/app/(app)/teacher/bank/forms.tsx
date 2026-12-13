@@ -16,10 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
 import { Alert } from "@/components/ui/alert";
+import { DifficultyBadge, DifficultySelect } from "@/components/difficulty";
+import { DIFFICULTIES, type Difficulty } from "@/lib/exam/randomize";
 
 export type CourseOption = { id: string; label: string };
 export type CategoryOption = { id: string; name: string; count?: number };
 type BankLabels = Dictionary["bank"];
+type LevelLabels = Dictionary["randomize"];
 
 /** New category, or the settings of one (name, sharing). */
 export function CategoryForm({
@@ -66,15 +69,19 @@ export function BankDetailsForm({
   itemId,
   categoryId,
   tags,
+  difficulty,
   categories,
   labels,
+  levelLabels,
   errors,
 }: {
   itemId: string;
   categoryId: string;
   tags: string[];
+  difficulty: Difficulty | null;
   categories: CategoryOption[];
   labels: BankLabels;
+  levelLabels: LevelLabels;
   errors: Messages;
 }) {
   const { state, onSubmit, pending } = useFormAction(saveBankDetails);
@@ -95,6 +102,7 @@ export function BankDetailsForm({
         <Field label={labels.tags} htmlFor="tags" hint={labels.tagsHint}>
           <Input id="tags" name="tags" defaultValue={tags.join(", ")} maxLength={1000} />
         </Field>
+        <DifficultySelect id="bank-difficulty" value={difficulty} labels={levelLabels} />
       </div>
       <Button type="submit" disabled={pending} className="!py-1.5">
         <Save className="size-4" aria-hidden />
@@ -143,6 +151,7 @@ export type PickItem = {
   maxScore: number;
   tags: string[];
   inExam: boolean;
+  difficulty?: Difficulty | null;
 };
 
 /** Tick bank questions and copy them into the examination. */
@@ -152,6 +161,7 @@ export function PickFromBankForm({
   disabled,
   labels,
   pointsLabel,
+  levelLabels,
   errors,
 }: {
   examId: string;
@@ -159,6 +169,7 @@ export function PickFromBankForm({
   disabled: boolean;
   labels: BankLabels;
   pointsLabel: string;
+  levelLabels: LevelLabels;
   errors: Messages;
 }) {
   const { state, onSubmit, pending } = useFormAction(copyBankItemsToExam);
@@ -214,6 +225,7 @@ export function PickFromBankForm({
             <div className="min-w-0 flex-1">
               <p className="font-medium text-slate-900">{i.title}</p>
               <p className="text-xs text-slate-500">
+                {i.difficulty ? <DifficultyBadge level={i.difficulty} labels={levelLabels} className="mr-1.5" /> : null}
                 <span className="text-violet-700">{i.typeLabel}</span> · {t(pointsLabel, { n: i.maxScore })}
                 {i.tags.length ? ` · ${i.tags.map((x) => `#${x}`).join(" ")}` : ""}
                 {i.inExam ? <span className="ml-2 font-medium text-emerald-700">{labels.alreadyInExam}</span> : null}
@@ -233,6 +245,7 @@ export function DrawFromBankForm({
   types,
   disabled,
   labels,
+  levelLabels,
   errors,
 }: {
   examId: string;
@@ -240,6 +253,7 @@ export function DrawFromBankForm({
   types: { value: string; label: string }[];
   disabled: boolean;
   labels: BankLabels;
+  levelLabels: LevelLabels;
   errors: Messages;
 }) {
   const { state, onSubmit, pending } = useFormAction(drawBankItemsToExam);
@@ -268,7 +282,7 @@ export function DrawFromBankForm({
             ))}
           </div>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
           <Field label={labels.drawCount} htmlFor="draw-count" error={err("count")}>
             <Input id="draw-count" name="count" type="number" min={1} max={200} defaultValue={10} invalid={!!err("count")} />
           </Field>
@@ -285,6 +299,7 @@ export function DrawFromBankForm({
           <Field label={labels.drawTag} htmlFor="draw-tag">
             <Input id="draw-tag" name="tag" maxLength={50} />
           </Field>
+          <LevelFilter id="draw-level" labels={levelLabels} />
         </div>
         <Button type="submit" disabled={pending} data-testid="bank-draw">
           <Dices className="size-4" aria-hidden />
@@ -354,6 +369,23 @@ export function SaveToBankForm({
         {t(labels.saveSelected, { n: picked.size })}
       </Button>
     </form>
+  );
+}
+
+/** Difficulty filter of a draw: any, one level, or questions without a level. */
+export function LevelFilter({ id, labels }: { id: string; labels: LevelLabels }) {
+  return (
+    <Field label={labels.difficulty} htmlFor={id}>
+      <Select id={id} name="difficulty" defaultValue="">
+        <option value="">{labels.anyLevel}</option>
+        {DIFFICULTIES.map((d) => (
+          <option key={d} value={d}>
+            {labels.levels[d]}
+          </option>
+        ))}
+        <option value="none">{labels.noLevel}</option>
+      </Select>
+    </Field>
   );
 }
 

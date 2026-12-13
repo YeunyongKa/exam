@@ -15,6 +15,7 @@ import { ActionButton } from "@/components/forms";
 import { LogicQuestionForm } from "@/app/(app)/teacher/exams/[examId]/questions/logic-question-form";
 import { BankDetailsForm } from "./forms";
 import { loadBankCategories } from "./data";
+import { parseDifficulty } from "@/lib/exam/randomize";
 
 /** Shared by /teacher/bank/new and /teacher/bank/[itemId]. */
 export async function BankQuestionPage({
@@ -131,6 +132,7 @@ export async function BankQuestionPage({
               labels={dict.questions}
               logicLabels={dict.logic}
               errors={dict.errors}
+              difficulty={item ? undefined : { value: null, labels: dict.randomize }}
             />
           ) : item ? (
             <div className="space-y-3">
@@ -159,6 +161,8 @@ export async function BankQuestionPage({
               itemId={item.id}
               categoryId={item.category_id}
               tags={item.tags}
+              difficulty={parseDifficulty(item.difficulty)}
+              levelLabels={dict.randomize}
               categories={categories.map((c) => ({ id: c.id, name: c.name }))}
               labels={L}
               errors={dict.errors}
