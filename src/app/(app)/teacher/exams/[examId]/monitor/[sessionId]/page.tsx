@@ -106,7 +106,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
     return parts.join(" · ");
   };
 
-  const severityTone = { info: "slate", warning: "amber", review_required: "red" } as const;
+  const severityTone = { info: "slate", warning: "red", review_required: "danger" } as const;
   const needsReview = session.review_status === "required" || (flags.review && session.review_status !== "reviewed");
 
   return (
@@ -266,7 +266,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
               {(events ?? []).map((e) => (
                 <tr
                   key={e.id}
-                  className={e.severity === "review_required" ? "bg-red-50/60" : e.severity === "warning" ? "bg-amber-50/40" : undefined}
+                  className={e.severity === "review_required" ? "bg-red-50/60" : e.severity === "warning" ? "bg-red-50/40" : undefined}
                   data-testid="timeline-row"
                 >
                   <td className="px-4 py-1.5 font-mono text-xs whitespace-nowrap tabular-nums">

@@ -259,9 +259,9 @@ export function StudentImport({
           </div>
 
           {committed && credentials.length > 0 ? (
-            <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-4">
-              <p className="font-medium text-amber-900">{labels.credentialsTitle}</p>
-              <p className="text-sm text-amber-900">{labels.credentialsHint}</p>
+            <div className="space-y-2 rounded-md border border-red-300 border-l-4 border-l-red-600 bg-red-50 p-4">
+              <p className="font-semibold text-red-800">{labels.credentialsTitle}</p>
+              <p className="text-sm font-medium text-red-800">{labels.credentialsHint}</p>
               <Button onClick={downloadCredentials}>
                 <Download className="size-4" aria-hidden />
                 {labels.downloadCredentials} ({credentials.length})

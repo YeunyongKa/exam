@@ -392,7 +392,7 @@ export function useProctor({
           <p className="mt-2 text-sm text-slate-700">{L.fullscreenBody}</p>
           {exits > 0 && rules.showWarnings ? (
             <p
-              className={`mt-3 rounded-md px-3 py-2 text-sm ${flags.fullscreen ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}
+              className={`mt-3 rounded-md px-3 py-2 text-sm ${flags.fullscreen ? "bg-red-600 font-semibold text-white" : "border border-red-300 bg-red-50 font-medium text-red-800"}`}
               data-testid="fullscreen-count"
             >
               {flags.fullscreen
@@ -401,7 +401,7 @@ export function useProctor({
             </p>
           ) : null}
           {notice && leaveLine && rules.showWarnings ? (
-            <p className={`mt-2 rounded-md px-3 py-2 text-sm ${flags.leaves ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}>
+            <p className={`mt-2 rounded-md px-3 py-2 text-sm ${flags.leaves ? "bg-red-600 font-semibold text-white" : "border border-red-300 bg-red-50 font-medium text-red-800"}`}>
               {leaveLine}
             </p>
           ) : null}
@@ -430,14 +430,14 @@ export function useProctor({
       >
         <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
           <div className="flex items-start gap-3">
-            <ShieldAlert className={`size-8 shrink-0 ${flags.leaves ? "text-red-600" : "text-amber-500"}`} aria-hidden />
+            <ShieldAlert className={`size-8 shrink-0 text-red-600`} aria-hidden />
             <div>
               <h2 id="proctor-leave-title" className="text-lg font-semibold">
                 {L.leaveTitle}
               </h2>
               <p className="mt-1 text-sm text-slate-700">{L.leaveBody}</p>
               <p
-                className={`mt-3 rounded-md px-3 py-2 text-sm font-medium ${flags.leaves ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}
+                className={`mt-3 rounded-md px-3 py-2 text-sm font-medium ${flags.leaves ? "bg-red-600 font-semibold text-white" : "border border-red-300 bg-red-50 font-medium text-red-800"}`}
                 data-testid="leave-count"
               >
                 {leaveLine}
@@ -477,9 +477,9 @@ export function useProctor({
       <span
         className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium tabular-nums ${
           flags.review
-            ? "bg-red-100 text-red-800"
+            ? "bg-red-600 text-white"
             : counts.leaves > 0 || counts.fullscreenExits > 0
-              ? "bg-amber-100 text-amber-900"
+              ? "bg-red-100 text-red-800 ring-1 ring-red-300"
               : "bg-slate-100 text-slate-600"
         }`}
         title={L.chipTitle}
@@ -493,7 +493,7 @@ export function useProctor({
 
   const unsupportedNote =
     active && rules.requireFullscreen && !supported ? (
-      <p className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-sm text-amber-900">{L.fullscreenUnsupported}</p>
+      <p className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-sm font-medium text-red-800">{L.fullscreenUnsupported}</p>
     ) : null;
 
   return {
