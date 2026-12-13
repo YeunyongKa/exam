@@ -123,9 +123,56 @@ describe.skipIf(!hasDb())("student examination sessions", () => {
       expect(error?.message).toMatch(/SESSION_NOT_STARTED/);
     });
 
-    it("an examination that requires Safe Exam Browser cannot be started yet", async () => {
+    it("an examination that requires Safe Exam Browser cannot be started without an SEB grant", async () => {
       const { error } = await student.rpc("start_examination_session", { p_examination_id: sebExam });
       expect(error?.message).toMatch(/SESSION_SEB_REQUIRED/);
+    });
+
+    it("students can neither read nor write SEB grants", async () => {
+      const { error: w } = await student.from("examination_seb_grants").insert({
+        examination_id: sebExam,
+        student_id: ids.student,
+        verified_until: minutesFromNow(60),
+      });
+      expect(w).not.toBeNull();
+      const { data } = await student.from("examination_seb_grants").select("*");
+      expect(data ?? []).toHaveLength(0);
+    });
+
+    it("with an SEB grant (written by the server) the student starts, and saves need a current grant", async () => {
+      const grant = (min: number) =>
+        svc.from("examination_seb_grants").upsert(
+          { examination_id: sebExam, student_id: ids.student2, verified_until: minutesFromNow(min) },
+          { onConflict: "examination_id,student_id" },
+        );
+      expect((await grant(5)).error).toBeNull();
+      const { data, error } = await student2.rpc("start_examination_session", { p_examination_id: sebExam });
+      expect(error).toBeNull();
+      const sid = data![0].session_id;
+      const { data: row } = await svc.from("examination_sessions").select("seb_verified").eq("id", sid).single();
+      expect(row?.seb_verified).toBe(true);
+
+      const save = () =>
+        student2
+          .from("student_answers")
+          .upsert(
+            { session_id: sid, question_id: qSeb, language_key: "python3", source_code: "print(1)" },
+            { onConflict: "session_id,question_id" },
+          )
+          .select("revision");
+      expect((await save()).error).toBeNull();
+
+      // Grant expired: SEB was not seen recently, so the save is refused.
+      expect((await grant(-1)).error).toBeNull();
+      const refused = await save();
+      expect(refused.error?.message).toMatch(/SEB_REQUIRED/);
+      const sub = await student2.rpc("submit_answer", {
+        p_session_id: sid,
+        p_question_id: qSeb,
+        p_language_key: "python3",
+        p_source_code: "print(1)",
+      });
+      expect(sub.error?.message).toMatch(/SEB_REQUIRED/);
     });
 
     it("students cannot create sessions directly", async () => {

@@ -9,6 +9,7 @@ import { getRequestInfo } from "@/lib/request";
 import { sessionErrorKey } from "@/lib/exam/workspace";
 import { previewLogicAnswerSchema, saveAnswerSchema, saveLogicAnswerSchema } from "@/lib/validation/answers";
 import type { Json } from "@/types/database";
+import { grantSeb, verifySebRequest } from "@/lib/seb/server";
 import { formText, isUuid, type FormState } from "./helpers";
 
 /**
@@ -26,6 +27,20 @@ export async function startExam(_prev: FormState, formData: FormData): Promise<F
   }
 
   const supabase = await createClient();
+
+  // Safe Exam Browser: verify this request (headers, or the JavaScript API
+  // values the page put in the form) and let the database know it passed.
+  const { data: examRow } = await supabase.from("examinations").select("require_seb").eq("id", examId).maybeSingle();
+  if (examRow?.require_seb) {
+    const sebUrl = formText(formData, "sebUrl");
+    const sebConfigKey = formText(formData, "sebConfigKey");
+    const js = sebUrl && sebConfigKey
+      ? { url: sebUrl.slice(0, 2000), configKey: sebConfigKey.slice(0, 64), browserExamKey: formText(formData, "sebBrowserExamKey").slice(0, 64) || null }
+      : null;
+    if (!(await verifySebRequest(examId, js))) return { error: "session_seb_required" };
+    if (!(await grantSeb(examId, user.id))) return { error: "server" };
+  }
+
   const { data, error } = await supabase.rpc("start_examination_session", { p_examination_id: examId });
   const row = data?.[0];
   if (error || !row) {
@@ -83,6 +98,8 @@ export async function saveAnswer(input: unknown): Promise<SaveAnswerResult> {
     .single();
 
   if (error || !data) {
+    // Safe Exam Browser examination, but SEB was not verified recently.
+    if (error?.message?.includes("SEB_REQUIRED")) return { ok: false, error: "seb_required" };
     // 42501 = the RLS check failed: time is up, the session is finished,
     // or the request is not for the student's own session.
     if (error?.code === "42501") return { ok: false, error: "save_closed" };
@@ -116,6 +133,7 @@ export async function saveLogicAnswer(input: unknown): Promise<SaveAnswerResult>
   const row = data?.[0];
   if (error || !row) {
     const msg = error?.message ?? "";
+    if (msg.includes("SEB_REQUIRED")) return { ok: false, error: "seb_required" };
     if (msg.includes("SAVE_CLOSED") || error?.code === "42501") return { ok: false, error: "save_closed" };
     if (msg.includes("SAVE_INVALID")) return { ok: false, error: "invalid_value" };
     console.error("[saveLogicAnswer]", msg);

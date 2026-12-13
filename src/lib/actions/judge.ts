@@ -9,6 +9,7 @@ import { gradeSubmission, judge0LanguageId, loadCases, loadQuestionSpec, runAgai
 import { scoreOf } from "@/lib/judge0/verdict";
 import { clip, type DisplayCase, type RunResult, type SubmitResult } from "@/lib/exam/judge-types";
 import { loadSubmissionSummary } from "@/lib/exam/submissions";
+import { sessionSebAllowed } from "@/lib/seb/server";
 import { runCodeSchema, submitAnswerSchema } from "@/lib/validation/judge";
 import { formText, isUuid, type FormState } from "./helpers";
 import { checkJudge0, type Judge0Check } from "@/lib/judge0/self-test";
@@ -74,6 +75,8 @@ export async function runCode(input: unknown): Promise<RunResult> {
     });
     if (error) console.error("[runCode] can_run", error.message);
     if (allowed !== true) return { ok: false, error: "run_closed" };
+    // Safe Exam Browser examinations: only from SEB (verified in the last minutes).
+    if (!(await sessionSebAllowed(sessionId!, user.id))) return { ok: false, error: "seb_required" };
   }
 
   // Through the caller's client: RLS returns the question only to students of
@@ -121,6 +124,7 @@ export async function runCode(input: unknown): Promise<RunResult> {
 
 function submitErrorKey(error: { message?: string; code?: string } | null): string {
   const msg = error?.message ?? "";
+  if (msg.includes("SEB_REQUIRED")) return "seb_required";
   if (msg.includes("SUBMIT_IN_PROGRESS")) return "submit_in_progress";
   if (msg.includes("SUBMIT_CLOSED")) return "submit_closed";
   if (msg.includes("SUBMIT_FORBIDDEN")) return "forbidden";

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CheckCircle2, FileCode2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, FileCode2, ShieldAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
 import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
 import { StartExamForm } from "./start-exam-form";
+import { requestOrigin, sebDownloadPath } from "@/lib/seb/server";
+import { SebQuitButton } from "@/components/exam/seb";
 
 export default async function StudentExamPage({ params, searchParams }: PageProps<"/student/exams/[examId]">) {
   const user = await requireRole("student");
@@ -56,6 +58,21 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
   const s = dict.studentExam;
 
+  // Safe Exam Browser: sebs:// (or seb://) makes SEB download this
+  // examination's configuration and open it.
+  let seb: { open: string; download: string } | null = null;
+  if (exam.require_seb) {
+    const origin = await requestOrigin();
+    const path = sebDownloadPath(exam.id);
+    if (origin) {
+      const u = new URL(origin);
+      seb = { open: `${u.protocol === "https:" ? "sebs" : "seb"}://${u.host}${path}`, download: path };
+    } else {
+      seb = { open: path, download: path };
+    }
+  }
+  const finished = Boolean(session && !sessionRunning);
+
   return (
     <div className="space-y-6">
       <Link href="/student" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline">
@@ -87,6 +104,41 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
                 {s.submittedAt}: {formatDateTime(session.submitted_at, locale)}
               </p>
             ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {seb ? (
+        <div
+          className="space-y-3 rounded-lg border-2 border-amber-300 bg-amber-50 p-5 text-amber-950"
+          data-testid="seb-required"
+        >
+          <p className="flex items-center gap-2 text-base font-semibold">
+            <ShieldAlert className="size-5 shrink-0" aria-hidden />
+            {dict.seb.studentTitle}
+          </p>
+          <p className="text-sm">{dict.seb.studentBody}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {!finished ? (
+              <>
+                <a
+                  href={seb.open}
+                  className="inline-flex items-center gap-2 rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+                  data-testid="seb-open"
+                >
+                  <ShieldAlert className="size-4" aria-hidden />
+                  {dict.seb.openInSeb}
+                </a>
+                <a
+                  href={seb.download}
+                  className="inline-flex items-center gap-2 rounded-md border border-amber-400 bg-white px-4 py-2 text-sm font-medium hover:bg-amber-100"
+                >
+                  <Download className="size-4" aria-hidden />
+                  {dict.seb.downloadFile}
+                </a>
+              </>
+            ) : null}
+            <SebQuitButton label={dict.seb.quit} inSebLabel={dict.seb.inSeb} prominent={finished} />
           </div>
         </div>
       ) : null}

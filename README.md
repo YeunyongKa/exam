@@ -167,6 +167,22 @@ Migration: `20261213000500_session_time_extensions.sql` (รันหลัง `
 | บันทึก | ทุกครั้งมีแถวใน `session_time_extensions` (ใคร กี่นาที เหตุผล เวลาเดิม/ใหม่ เปิดให้สอบต่อหรือไม่) แสดงในไทม์ไลน์ และ `audit_logs` action `exam.session_time_extended` หน้า **พฤติกรรมระหว่างสอบ** มีป้าย +N นาที |
 | Tests | Unit เพิ่ม 1, database 8 (`tests/db/time-extension.test.ts`), browser E2E `npm run test:e2e:time-extension` 7 checks |
 
+## 1.10 Safe Exam Browser (SEB)
+
+Migration: `20261213000600_safe_exam_browser.sql` (รันหลัง `20261213000500_session_time_extensions.sql`; เพิ่มคอลัมน์ `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants`, trigger 3 ตัว และเอาบรรทัดที่ปฏิเสธการสอบ SEB ทุกครั้งออกจาก RPC `start_examination_session` ไม่แก้/ลบข้อมูลเดิม รันซ้ำได้)
+
+การสอบที่ติ๊ก **ต้องใช้ Safe Exam Browser** ใช้งานได้จริงแล้ว (ก่อนหน้านี้เริ่มสอบไม่ได้เลย)
+
+| ส่วน | รายละเอียด |
+|---|---|
+| อาจารย์ | หน้าการสอบ → การ์ด **Safe Exam Browser (SEB)**: ตั้ง **รหัสออก** (ไม่บังคับ) กดบันทึก แล้วกด **ดาวน์โหลดไฟล์ .seb** นำไฟล์ไปไว้ที่เครื่องในห้องแล็บ หรือให้นักศึกษากดปุ่ม **เปิดใน Safe Exam Browser** ในหน้าการสอบ (ลิงก์ `sebs://…` พร้อม token ลงชื่อ เพราะ SEB โหลดไฟล์โดยไม่มี cookie) เปลี่ยนรหัสออกแล้วต้องดาวน์โหลดไฟล์ใหม่ |
+| ไฟล์ .seb | plist ไม่เข้ารหัส: `startURL` = หน้าการสอบ, `sendBrowserExamKey`, เต็มจอ, ล้าง cookie ตอนเปิด/ปิด, ไม่มีหน้าตั้งค่า, `quitURL` = `/seb/quit` (+ ยืนยันก่อนออก), `hashedQuitPassword` = SHA-256 ของรหัสออก (ไฟล์ไม่มีรหัสจริง) |
+| การตรวจฝั่ง server | Config Key คำนวณจากเนื้อหาไฟล์ (SEB-JSON → SHA-256 ตาม [สเปก SEB](https://safeexambrowser.org/developer/seb-config-key.html); ทดสอบเทียบกับไฟล์ที่ SEB จริงสร้างแล้วได้ค่าตรงกัน) ทุก request ตรวจ `X-SafeExamBrowser-ConfigKeyHash` = SHA-256(URL + Config Key) โดย proxy ส่ง URL จริงต่อให้ใน header `x-exam-request-url` ถ้าไม่มี header (SEB บน macOS ส่ง header ใน fetch ไม่ได้) หน้าเว็บส่งค่าจาก JavaScript API `SafeExamBrowser.security.configKey` แทน ถ้าอาจารย์ใส่ **Browser Exam Key** ไว้ (ขั้นสูง) ต้องตรง `X-SafeExamBrowser-RequestHash` ด้วย |
+| สิทธิ์ใน database | ผ่านการตรวจแล้ว server เขียน "SEB grant" 5 นาทีลง `examination_seb_grants` (service role เท่านั้น นักศึกษาอ่าน/เขียนไม่ได้) หน้าสอบต่ออายุทุก 1 นาที trigger บน `examination_sessions` ไม่ยอมสร้าง session ถ้าไม่มี grant (และตั้ง `seb_verified`) และ trigger บน `student_answers` / `submissions` ปฏิเสธการเขียนของนักศึกษา (`SEB_REQUIRED`) จึงบันทึก/ส่งคำตอบจากเบราว์เซอร์ปกติไม่ได้แม้เรียก API ตรง การรันโค้ดตรวจ grant ใน server action การตรวจ/ตรวจใหม่โดย service role และอาจารย์ไม่ถูกกระทบ |
+| นักศึกษา | หน้าการสอบมีกล่องสีเหลือง **ต้องใช้ Safe Exam Browser** พร้อมปุ่มเปิดใน SEB / ดาวน์โหลดไฟล์ เปิดหน้าสอบจากเบราว์เซอร์ปกติจะเห็นหน้าจอ **ต้องเปิดการสอบใน Safe Exam Browser** แทนข้อสอบ ระหว่างสอบถ้า SEB หลุดจะมีแถบแดงแจ้ง และบันทึก `seb_check_failed` ในพฤติกรรมระหว่างสอบ ส่งข้อสอบแล้วใน SEB จะมีปุ่มแดง **ออกจาก Safe Exam Browser** |
+| ข้อจำกัด | Config Key คำนวณได้จากไฟล์ .seb (ไฟล์ไม่ใช่ความลับ ตามการออกแบบของ SEB) คนที่ตั้งใจปลอม header ด้วยเครื่องมือพิเศษยังทำได้ ถ้าต้องการเข้มขึ้นให้ใส่ Browser Exam Key ของ SEB รุ่นที่ติดตั้งในห้องแล็บ; ลิงก์ `sebs://` ต้องใช้ HTTPS (บน Vercel ใช้ได้) ถ้าแก้ไฟล์ .seb เองด้วย SEB Config Tool ต้องใส่ Config Key ของไฟล์นั้นในช่องขั้นสูง |
+| Tests | Unit เพิ่ม 12 (`tests/unit/seb.test.ts`) |
+
 ## 2. ความต้องการของระบบ
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
@@ -283,6 +299,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `20261212000100_logic_questions.sql` | โจทย์วัด logic: `question_type`, `content`, ตาราง `question_answer_keys` (อาจารย์เท่านั้น), คอลัมน์ `answer` / `logic_feedback`, ฟังก์ชันตรวจ `private.grade_logic_answer`, RPC `save_logic_answer`, `preview_logic_answer`, `regrade_logic_submission` (service_role), ปรับ `exam_publish_problems`, `examination_submission_summary`, `duplicate_examination` |
 | `20261212000200_multiple_choice_type.sql` | เพิ่มค่า `multiple_choice` ใน enum `question_type` (แยกไฟล์เพราะ enum ใหม่ต้อง commit ก่อนใช้) |
 | `20261212000300_multiple_choice.sql` | เพิ่มการตรวจโจทย์ปรนัยใน `private.grade_logic_answer` |
+| `20261213000600_safe_exam_browser.sql` | Safe Exam Browser: `examination_seb_settings.quit_password`, ตาราง `examination_seb_grants` (service role เท่านั้น), `private.seb_grant_ok`, trigger `enforce_seb_grant` บน `student_answers` / `submissions`, `enforce_seb_on_session_start` บน `examination_sessions`, `start_examination_session` ไม่ปฏิเสธการสอบ SEB เองอีก |
 | `…0500_service_role_grants.sql` | GRANT ตาราง/sequence ใน `public` ให้ `service_role` แบบ explicit (บาง Supabase project ไม่มี default privileges ทำให้เจอ "permission denied for table profiles") |
 
 ตาราง: `profiles`, `courses`, `course_teachers`, `course_enrollments`, `programming_languages`, `system_settings`, `examinations`, `examination_seb_settings`, `examination_languages`, `examination_questions`, `test_cases`, `examination_sessions`, `student_answers`, `submissions`, `grading_results`, `exam_activity_logs`, `audit_logs` (+ `private.rate_limits`)
@@ -378,8 +395,7 @@ tests/unit, tests/db, tests/e2e
 - ถ้าอาจารย์เปิด "แสดงคะแนนให้นักศึกษา" ระหว่างสอบ นักศึกษาจะเห็นคะแนนและจำนวน hidden test case ที่ผ่านทันทีหลัง Submit (อาจใช้ลองผิดลองถูกได้) ปกติควรเปิดหลังสอบ
 - การขีดเส้นใต้ข้อผิดพลาดใน editor เป็นการตรวจแบบง่ายในเบราว์เซอร์ ข้อผิดพลาดจริง (SyntaxError, traceback) ได้จาก Run Code
 - ยังไม่มี auto-save เป็นระยะและการส่งอัตโนมัติเมื่อหมดเวลา (Phase 5) ตอนนี้บันทึกเมื่อกดบันทึก เปลี่ยนข้อ ออกจาก editor สลับแท็บ และก่อนหมดเวลา ถ้าเน็ตหลุดตอนบันทึกจะแสดง "บันทึกไม่สำเร็จ" ให้กดบันทึกอีกครั้ง
-- การสอบที่ติ๊ก "ต้องใช้ Safe Exam Browser" ยังเริ่มสอบไม่ได้ (รอ Phase 6)
-- การตั้งค่า SEB keys ยังไม่มีหน้าจอ (Phase 6) แต่ติ๊ก "ต้องใช้ Safe Exam Browser" ได้แล้ว
+- Safe Exam Browser: ดูข้อจำกัดในหัวข้อ 1.10 (เช่น Config Key คำนวณได้จากไฟล์ .seb ถ้าต้องการเข้มขึ้นให้ใส่ Browser Exam Key)
 - นำเข้านักศึกษาได้ครั้งละไม่เกิน 1,000 คน / 2 MB; ไฟล์ `.xls` แบบเก่าต้องบันทึกเป็น `.xlsx` ก่อน
 - อาจารย์สร้างบัญชีนักศึกษาได้เฉพาะผ่านการนำเข้าเข้ารายวิชาของตน และแก้ชื่อ/รีเซ็ตรหัสผ่านนักศึกษาไม่ได้ (ให้ admin ทำที่ `/admin/users`)
 - ลืมรหัสผ่าน: ให้ admin reset ใน `/admin/users` (นักศึกษาส่วนใหญ่ไม่มี email จริง จึงไม่ทำ reset ทาง email)
