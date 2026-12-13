@@ -1,0 +1,92 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
+import { round2, type ExportExam, type ExportStudent } from "./scores";
+
+export type CourseScores = {
+  course: { id: string; code: string; name: string; academic_year: number; semester: number };
+  /** Every examination of the course, oldest first (drafts included, flagged). */
+  allExams: (ExportExam & { status: Database["public"]["Enums"]["exam_status"] })[];
+  /** The examinations chosen for the export. */
+  exams: ExportExam[];
+  /** Active students of the course with their score per chosen exam. */
+  students: ExportStudent[];
+  /** Final submissions of the chosen exams that are still waiting for Judge0. */
+  ungraded: number;
+};
+
+/**
+ * Loads the data of a course score export with the caller's own client, so
+ * Row Level Security decides: only teachers of the course and administrators
+ * get anything. Returns null when the course is not visible.
+ *
+ * The score of an exam is the sum of the final submissions' final_score
+ * (manual score when the teacher gave one, otherwise the automatic score),
+ * the same number as the "Total" column of the grading results page.
+ */
+export async function loadCourseScores(
+  db: SupabaseClient<Database>,
+  courseId: string,
+  examIds: string[] | null,
+): Promise<CourseScores | null> {
+  const { data: course } = await db
+    .from("courses")
+    .select("id, code, name, academic_year, semester")
+    .eq("id", courseId)
+    .maybeSingle();
+  if (!course) return null;
+
+  const { data: examRows } = await db
+    .from("examinations")
+    .select("id, title, status, start_at, examination_questions (max_score)")
+    .eq("course_id", courseId)
+    .order("start_at", { ascending: true });
+  const allExams = (examRows ?? []).map((e) => ({
+    id: e.id,
+    title: e.title,
+    status: e.status,
+    maxScore: round2(e.examination_questions.reduce((s, q) => s + Number(q.max_score), 0)),
+  }));
+  const wanted = examIds === null ? allExams.filter((e) => e.status !== "draft").map((e) => e.id) : examIds;
+  const exams = allExams.filter((e) => wanted.includes(e.id)).map(({ id, title, maxScore }) => ({ id, title, maxScore }));
+
+  const [{ data: enrollments }, sessionsResult] = await Promise.all([
+    db
+      .from("course_enrollments")
+      .select("student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name)")
+      .eq("course_id", courseId)
+      .eq("status", "active"),
+    exams.length
+      ? db
+          .from("examination_sessions")
+          .select("examination_id, student_id, submissions (final_score, status, is_final)")
+          .in(
+            "examination_id",
+            exams.map((e) => e.id),
+          )
+          .eq("submissions.is_final", true)
+      : Promise.resolve({ data: [] as never[] }),
+  ]);
+
+  const byStudent = new Map<string, Record<string, number>>();
+  let ungraded = 0;
+  for (const s of sessionsResult.data ?? []) {
+    const finals = s.submissions.filter((x) => x.is_final);
+    ungraded += finals.filter((x) => x.status === "pending" || x.status === "grading").length;
+    const score = finals.reduce((sum, x) => sum + Number(x.final_score ?? 0), 0);
+    const m = byStudent.get(s.student_id) ?? {};
+    m[s.examination_id] = round2(score);
+    byStudent.set(s.student_id, m);
+  }
+
+  const students: ExportStudent[] = [];
+  for (const e of enrollments ?? []) {
+    if (!e.student?.student_id) continue;
+    students.push({
+      studentId: e.student.student_id,
+      fullName: e.student.full_name,
+      scores: byStudent.get(e.student.id) ?? {},
+    });
+  }
+  return { course, allExams, exams, students, ungraded };
+}
