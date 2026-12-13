@@ -11,6 +11,8 @@ import { clip, type DisplayCase, type RunResult, type SubmitResult } from "@/lib
 import { loadSubmissionSummary } from "@/lib/exam/submissions";
 import { runCodeSchema, submitAnswerSchema } from "@/lib/validation/judge";
 import { formText, isUuid, type FormState } from "./helpers";
+import { checkJudge0, type Judge0Check } from "@/lib/judge0/self-test";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 function judgeErrorKey(e: unknown): string {
   if (e instanceof Judge0Error) {
@@ -250,4 +252,21 @@ export async function regradeExamination(_prev: FormState, formData: FormData): 
       after: scope === "all" && more ? batch[batch.length - 1].id : "",
     },
   };
+}
+
+/**
+ * Admin dashboard "Test Judge0": checks the connection and the API key, then
+ * runs a two-line Python program with the Python language id stored in the
+ * database. Uses one or two Judge0 submissions, so it is rate limited.
+ */
+export async function testJudge0(): Promise<Judge0Check | { error: string }> {
+  const admin = await authorize("admin");
+  if (!admin) return { error: "forbidden" };
+  if (!(await rateLimit(`judge0-test:${admin.id}`, 6, 60))) return { error: "run_rate_limited" };
+  const { data } = await createAdminClient()
+    .from("programming_languages")
+    .select("judge0_language_id")
+    .eq("key", "python3")
+    .maybeSingle();
+  return checkJudge0(data?.judge0_language_id ?? 71);
 }

@@ -158,7 +158,7 @@ Migration: `20261212000700_exam_proctoring.sql` (รันหลัง migration
 
 - Node.js 20.9+ (ทดสอบด้วย Node 22)
 - Supabase project (ฟรีได้) — หรือ Docker สำหรับรัน Supabase แบบ local
-- Judge0 (Phase 4): self-host บนเครื่อง/VM ของมหาวิทยาลัย (แนะนำสำหรับสอบจริง) หรือ Judge0 CE บน RapidAPI (สำหรับทดลอง) — ดูหัวข้อ 4.1
+- Judge0 (Phase 4): Judge0 CE บน RapidAPI (ง่ายที่สุด จ่ายตามใช้) หรือ self-host บน VM ของมหาวิทยาลัย — ดูหัวข้อ 4.1
 
 ## 3. ติดตั้งแบบ Local (แนะนำสำหรับพัฒนา)
 
@@ -231,20 +231,28 @@ npm run create-admin -- --email you@university.ac.th --name "ชื่อ นา
 | `JUDGE0_MAX_CPU_SECONDS` / `JUDGE0_MAX_WALL_SECONDS` / `JUDGE0_MAX_MEMORY_KB` | (ไม่บังคับ) เพดานที่ Judge0 ยอมรับ ค่าเริ่มต้น 15 / 20 / 512000 ตามค่า default ของ Judge0 ถ้าอาจารย์ตั้ง limit สูงกว่านี้ ระบบจะลดให้เท่าเพดาน |
 | `JUDGE0_TIMEOUT_SECONDS` | (ไม่บังคับ) รอผลนานสุด ค่าเริ่มต้น 60 วินาที |
 
-**ทางเลือก A — Self-host (แนะนำสำหรับสอบจริง 30–50 คน)**
-1. เตรียม VM Linux (Ubuntu 22.04, 4 vCPU / 8 GB RAM ขึ้นไป) ที่ใช้ **cgroup v1** (Judge0 1.13.x ยังไม่รองรับ cgroup v2: แก้ `/etc/default/grub` ให้มี `GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"` แล้ว `sudo update-grub && sudo reboot`)
+**ควรเลือกแบบไหน:** เริ่มด้วย **ทางเลือก A (RapidAPI)** ง่ายที่สุด ไม่ต้องดูแลเครื่อง ใช้เวลาตั้งค่า 10 นาที จ่ายตามจำนวนที่ใช้ ถ้าใช้สอบบ่อยหรือหลายวิชาจนค่าใช้จ่ายสูง ค่อยขอ VM จากฝ่าย IT ของมหาวิทยาลัยแล้วย้ายไป **ทางเลือก B (self-host)** โดยเปลี่ยนแค่ env 2 ตัว ไม่ต้องแก้โค้ด
+
+**ประมาณการใช้งาน:** Judge0 นับ 1 submission ต่อ 1 test case ที่รัน: กด Run Code 1 ครั้ง = จำนวน test case ตัวอย่างของข้อนั้น, กด Submit 1 ครั้ง = จำนวน test case ทั้งหมดของข้อนั้น ตัวอย่าง นักศึกษา 40 คน × 5 ข้อ × (Run 10 ครั้ง × 3 ตัวอย่าง + Submit 2 ครั้ง × 10 test case) ≈ 10,000 submission ต่อการสอบ 1 ครั้ง
+
+**ทางเลือก A — Judge0 CE บน RapidAPI (ง่ายที่สุด)**
+1. สมัครบัญชีที่ <https://rapidapi.com> แล้วเปิด <https://rapidapi.com/judge0-official/api/judge0-ce>
+2. แท็บ **Pricing** เลือกแผนแล้วกด **Subscribe** (ผูกบัตรเครดิต) ราคา ณ ปลายปี 2026: แผน Basic จ่ายตามจริงประมาณ US$0.0017 ต่อ submission (การสอบตามตัวอย่างข้างบน ≈ US$17), แผน Pro US$44.99/เดือน ได้ 2,000 submission/วัน (ไม่พอสำหรับวันสอบ 40 คน เกินแล้วคิดเพิ่ม) ตรวจราคาล่าสุดในหน้า Pricing ก่อนสมัคร
+3. แท็บ **Endpoints** คัดลอกค่า `X-RapidAPI-Key`
+4. ใน Vercel: Project → **Settings → Environment Variables** เพิ่ม `JUDGE0_URL` = `https://judge0-ce.p.rapidapi.com` และ `JUDGE0_API_KEY` = key ที่คัดลอกมา (เลือก Production) แล้ว **Deployments → … → Redeploy**
+
+**ทางเลือก B — Self-host (ไม่มีค่าบริการต่อครั้ง เหมาะเมื่อใช้บ่อย)**
+1. เตรียม VM Linux (Ubuntu 22.04, 4 vCPU / 8 GB RAM ขึ้นไป) ที่ใช้ **cgroup v1** (Judge0 1.13.1 ซึ่งยังเป็นรุ่นล่าสุด ไม่รองรับ cgroup v2: แก้ `/etc/default/grub` ให้มี `GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=0"` แล้ว `sudo update-grub && sudo reboot`)
 2. ติดตั้ง Docker แล้วดาวน์โหลด `judge0-v1.13.1.zip` จาก <https://github.com/judge0/judge0/releases/tag/v1.13.1> แล้วแตกไฟล์ (ขั้นตอนเต็มอยู่ในหน้า release นั้น)
 3. แก้ `judge0.conf`: ตั้ง `REDIS_PASSWORD`, `POSTGRES_PASSWORD` และ **`AUTHN_TOKEN=<สุ่มยาวๆ>`** (ถ้าไม่ตั้ง ใครก็ใช้ Judge0 ของเราได้) ถ้าเครื่องแรงพอเพิ่ม `COUNT=` (จำนวน worker) ได้
 4. `docker compose up -d db redis` รอ 10 วินาที แล้ว `docker compose up -d`
 5. ตั้ง HTTPS หน้า Judge0 (เช่น Caddy / Nginx + Let's Encrypt) ให้ Vercel เรียกได้ เปิดเฉพาะพอร์ต 443
 6. ทดสอบ: `curl -H "X-Auth-Token: <token>" https://<judge0>/about` ต้องได้ `{"version":"1.13.1",...}`
-7. ใส่ `JUDGE0_URL` และ `JUDGE0_API_KEY` ใน Vercel แล้ว redeploy
+7. ใส่ `JUDGE0_URL` และ `JUDGE0_API_KEY` (= `AUTHN_TOKEN`) ใน Vercel แล้ว Redeploy
 
-**ทางเลือก B — Judge0 CE บน RapidAPI (ทดลอง/สอบเล็ก)**
-1. สมัครที่ <https://rapidapi.com/judge0-official/api/judge0-ce> เลือกแผน (แผนฟรีจำกัดจำนวน request ต่อวันมาก ไม่พอสำหรับสอบจริง: 1 Run = 1 request ต่อ test case ตัวอย่าง, 1 Submit = 1 request ต่อ test case + การ poll ผล)
-2. ใส่ `JUDGE0_URL=https://judge0-ce.p.rapidapi.com` และ `JUDGE0_API_KEY=<X-RapidAPI-Key>`
+**ตรวจว่าใช้งานได้:** เข้าสู่ระบบด้วยบัญชีผู้ดูแลระบบ → หน้าหลักมีการ์ด **ระบบรันโค้ด (Judge0)** แสดงว่าใช้ RapidAPI หรือ self-host กด **ทดสอบการเชื่อมต่อ** ระบบจะรันโปรแกรม Python สั้นๆ จริง 1 ครั้ง ถ้าไม่ผ่านจะบอกสาเหตุเป็นภาษาไทย (ยังไม่ได้ Redeploy, key ผิด/ยังไม่ Subscribe, โควตาหมด, URL ผิด, language id ไม่ตรง) อาจารย์ดูสถานะได้ที่หน้า **ผลการตรวจคำตอบ** ของการสอบ และลอง **ตัวอย่างมุมมองนักศึกษา** → **ตรวจทุก test case**
 
-**ตรวจว่าใช้งานได้:** อาจารย์เปิดหน้าการสอบ → **ผลการตรวจคำตอบ** ด้านบนจะแสดง "Judge0: เชื่อมต่อได้ (เวอร์ชัน …)" แล้วลอง **ตัวอย่างมุมมองนักศึกษา** → **ตรวจทุก test case**
+ค่าที่วางใน Vercel ถ้ามีช่องว่าง/ขึ้นบรรทัดใหม่/เครื่องหมายคำพูดติดมา หรือ URL ไม่มี `https://` ระบบตัดและเติมให้เอง
 
 Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของคุณใช้ id อื่น (ดู `GET /languages`) ให้แก้ `programming_languages.judge0_language_id` ใน SQL Editor
 

@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { formatDateTime } from "@/lib/format";
 import { Card, CardHeader, StatCard } from "@/components/ui/card";
+import { judge0Setup } from "@/lib/judge0/self-test";
+import { Judge0Status } from "./judge0-status";
 
 export default async function AdminDashboard() {
   const user = await requireRole("admin");
@@ -48,6 +50,7 @@ export default async function AdminDashboard() {
         <StatCard label={dict.dashboard.courses} value={courses.count ?? 0} icon={<BookOpen className="size-5" />} />
         <StatCard label={dict.dashboard.exams} value={exams.count ?? 0} icon={<ClipboardList className="size-5" />} />
       </div>
+      <Judge0Status setup={judge0Setup()} L={dict.judge0Admin} errors={dict.errors} />
       <Card>
         <CardHeader title={dict.dashboard.recentAudit} />
         <div className="overflow-x-auto">
