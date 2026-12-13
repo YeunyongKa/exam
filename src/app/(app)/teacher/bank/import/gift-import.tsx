@@ -9,6 +9,7 @@ import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Alert } from "@/components/ui/alert";
+import { DifficultySelect } from "@/components/difficulty";
 import { FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
 import { CategoryPicker, type CategoryOption } from "../forms";
 
@@ -43,8 +44,10 @@ export function GiftImport({
   typeLabels,
   trueLabel,
   falseLabel,
+  levelLabels,
   errors,
 }: {
+  levelLabels: Dictionary["randomize"];
   categories: CategoryOption[];
   labels: Dictionary["bank"];
   typeLabels: Record<string, string>;
@@ -272,6 +275,10 @@ export function GiftImport({
                 <Field label={G.tags} htmlFor="gift-tags" hint={L.tagsHint}>
                   <Input id="gift-tags" name="tags" maxLength={1000} />
                 </Field>
+                <div>
+                  <DifficultySelect id="gift-level" value={null} labels={levelLabels} />
+                  <p className="mt-1 text-xs text-slate-500">{levelLabels.giftLevelHint}</p>
+                </div>
               </div>
               <Button type="submit" disabled={pending || picked.size === 0} data-testid="gift-import">
                 <FileUp className="size-4" aria-hidden />

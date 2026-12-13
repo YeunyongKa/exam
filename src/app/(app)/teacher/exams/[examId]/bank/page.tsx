@@ -11,6 +11,8 @@ import { Alert } from "@/components/ui/alert";
 import { buttonClass } from "@/components/ui/button";
 import { loadBankCategories } from "@/app/(app)/teacher/bank/data";
 import { DrawFromBankForm, PickFromBankForm } from "@/app/(app)/teacher/bank/forms";
+import { AddGroupForm } from "@/components/randomize-forms";
+import { parseDifficulty } from "@/lib/exam/randomize";
 
 /** Add questions from the question bank to an examination (pick, or draw at random). */
 export default async function ExamFromBankPage({ params, searchParams }: PageProps<"/teacher/exams/[examId]/bank">) {
@@ -40,7 +42,7 @@ export default async function ExamFromBankPage({ params, searchParams }: PagePro
     current
       ? supabase
           .from("question_bank_items")
-          .select("id, title, question_type, max_score, tags")
+          .select("id, title, question_type, max_score, tags, difficulty")
           .eq("category_id", current.id)
           .order("created_at")
           .limit(500)
@@ -98,6 +100,7 @@ export default async function ExamFromBankPage({ params, searchParams }: PagePro
               </nav>
               <div className="space-y-2">
                 <p className="text-sm text-slate-600">{L.pickHint}</p>
+                <p className="text-sm text-slate-600">{dict.randomize.pickHintA}</p>
                 {items && items.length > 0 ? (
                   <PickFromBankForm
                     key={current?.id}
@@ -110,10 +113,12 @@ export default async function ExamFromBankPage({ params, searchParams }: PagePro
                       maxScore: Number(i.max_score),
                       tags: i.tags,
                       inExam: inExam.has(i.id),
+                      difficulty: parseDifficulty(i.difficulty),
                     }))}
                     disabled={isLocked}
                     labels={L}
                     pointsLabel={dict.questions.points}
+                    levelLabels={dict.randomize}
                     errors={dict.errors}
                   />
                 ) : (
@@ -133,6 +138,24 @@ export default async function ExamFromBankPage({ params, searchParams }: PagePro
                 types={[...GENERAL_TYPES, ...PROGRAMMING_TYPES].map((x) => ({ value: x, label: dict.logic.typeShort[x] }))}
                 disabled={isLocked}
                 labels={L}
+                levelLabels={dict.randomize}
+                errors={dict.errors}
+              />
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title={dict.randomize.groupTitle} />
+            <div className="space-y-3 p-5" id="group">
+              <p className="text-sm text-slate-600">{dict.randomize.modeBHint}</p>
+              <p className="text-sm text-slate-600">{dict.randomize.groupHint}</p>
+              <AddGroupForm
+                examId={examId}
+                categories={categories.map((x) => ({ id: x.id, name: x.name, available: available.get(x.id) ?? 0 }))}
+                types={[...GENERAL_TYPES, ...PROGRAMMING_TYPES].map((x) => ({ value: x, label: dict.logic.typeShort[x] }))}
+                disabled={isLocked}
+                labels={dict.randomize}
+                bankLabels={L}
                 errors={dict.errors}
               />
             </div>

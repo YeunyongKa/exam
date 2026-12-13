@@ -3,14 +3,19 @@ import { createClient } from "@/lib/supabase/server";
 import type { LanguageOption } from "@/lib/exam/workspace";
 import { isLogicType, parseContent } from "@/lib/exam/logic";
 import type { WorkspaceQuestion } from "@/components/exam/exam-workspace";
+import { orderForSession } from "@/lib/exam/randomize";
 
 /**
  * Loads an examination for the workspace through the caller's own Supabase
  * client, so Row Level Security decides what is returned: students get
  * questions only after the start time and public test cases only. Hidden
  * test cases are also filtered here, so a teacher preview never shows them.
+ *
+ * With a session, the questions come in that student's own order (and, for
+ * an examination that gives each student their own questions, RLS returns
+ * only theirs).
  */
-export async function loadWorkspaceExam(examId: string) {
+export async function loadWorkspaceExam(examId: string, sessionId?: string) {
   const supabase = await createClient();
   const { data: exam, error } = await supabase
     .from("examinations")
@@ -37,8 +42,11 @@ export async function loadWorkspaceExam(examId: string) {
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((l) => ({ key: l.key, name: l.name, monaco: l.monaco_language, template: l.default_template }));
 
-  const questions: WorkspaceQuestion[] = [...exam.examination_questions]
-    .sort((a, b) => a.position - b.position)
+  const { data: sessionOrder } = sessionId
+    ? await supabase.from("examination_session_questions").select("question_id, position").eq("session_id", sessionId)
+    : { data: null };
+
+  const questions: WorkspaceQuestion[] = orderForSession(exam.examination_questions, sessionOrder)
     .map((q) => ({
       id: q.id,
       position: q.position,

@@ -17,6 +17,7 @@ import {
   type ExamStatusAction,
 } from "@/lib/validation/exams";
 import { parseLogicQuestionForm } from "@/lib/exam/logic-form";
+import { parseDifficulty } from "@/lib/exam/randomize";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -189,6 +190,7 @@ export async function saveQuestion(_prev: FormState, formData: FormData): Promis
     scoring_mode: v.scoringMode,
     comparison_mode: v.comparisonMode,
     starter_code: v.starterCode,
+    difficulty: parseDifficulty(formData.get("difficulty")),
   };
 
   const supabase = await createClient();
@@ -246,6 +248,7 @@ export async function saveLogicQuestion(_prev: FormState, formData: FormData): P
     scoring_mode: v.scoringMode,
     comparison_mode: v.comparisonMode,
     content: built.content as NonNullable<Json>,
+    difficulty: parseDifficulty(formData.get("difficulty")),
   };
 
   const supabase = await createClient();

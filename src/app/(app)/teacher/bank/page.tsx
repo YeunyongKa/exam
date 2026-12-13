@@ -14,6 +14,9 @@ import { Input, Select } from "@/components/ui/field";
 import { ActionButton } from "@/components/forms";
 import { CategoryForm } from "./forms";
 import { loadBankCategories } from "./data";
+import { DIFFICULTIES, isDifficulty } from "@/lib/exam/randomize";
+import { DifficultyBadge } from "@/components/difficulty";
+import { BankLevelForm } from "@/components/randomize-forms";
 
 export default async function BankPage({ searchParams }: PageProps<"/teacher/bank">) {
   const user = await requireRole("teacher", "admin");
@@ -25,6 +28,7 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
   const type = one(sp.type);
   const tag = one(sp.tag).trim().slice(0, 50);
   const q = one(sp.q).trim().slice(0, 100);
+  const level = one(sp.level);
 
   const supabase = await createClient();
   const { categories, courses } = await loadBankCategories(supabase, user.id);
@@ -32,19 +36,21 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
 
   let query = supabase
     .from("question_bank_items")
-    .select("id, title, description, question_type, max_score, tags, source, category_id")
+    .select("id, title, description, question_type, max_score, tags, source, category_id, difficulty")
     .order("created_at", { ascending: true })
     .limit(300);
   if (current) query = query.eq("category_id", current.id);
   if (type === "code" || isLogicType(type)) query = query.eq("question_type", type);
   if (tag) query = query.contains("tags", [tag]);
+  if (isDifficulty(level)) query = query.eq("difficulty", level);
+  else if (level === "none") query = query.is("difficulty", null);
   if (q) {
     const like = `%${q.replace(/[%_\\,()]/g, " ")}%`;
     query = query.or(`title.ilike.${like},description.ilike.${like}`);
   }
   const { data: items } = categories.length > 0 ? await query : { data: [] };
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
-  const filtered = Boolean(type || tag || q);
+  const filtered = Boolean(type || tag || q || level);
   const confirm = { prompt: dict.common.confirm, yes: dict.common.yes, cancel: dict.common.cancel };
   const link = (c: string) => `/teacher/bank?c=${c}`;
 
@@ -165,6 +171,15 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
                   </option>
                 ))}
               </Select>
+              <Select name="level" defaultValue={level} aria-label={dict.randomize.difficulty} className="!w-auto">
+                <option value="">{dict.randomize.filterLevel}</option>
+                {DIFFICULTIES.map((d) => (
+                  <option key={d} value={d}>
+                    {dict.randomize.levels[d]}
+                  </option>
+                ))}
+                <option value="none">{dict.randomize.noLevel}</option>
+              </Select>
               <div className="w-36">
                 <Input name="tag" defaultValue={tag} placeholder={L.filterTag} aria-label={L.filterTag} />
               </div>
@@ -178,10 +193,19 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
                 </Link>
               ) : null}
             </form>
+            {items && items.length > 0 ? <BankLevelForm formId="bank-level" labels={dict.randomize} errors={dict.errors} /> : null}
             {items && items.length > 0 ? (
               <ol className="divide-y divide-slate-100">
                 {items.map((it, i) => (
                   <li key={it.id} className="flex flex-wrap items-start gap-3 px-5 py-3" data-testid="bank-item">
+                    <input
+                      type="checkbox"
+                      name="itemId"
+                      value={it.id}
+                      form="bank-level"
+                      className="mt-1 size-4 rounded border-slate-300"
+                      aria-label={it.title}
+                    />
                     <span className="w-6 pt-0.5 text-right font-semibold tabular-nums text-slate-500">{i + 1}.</span>
                     <div className="min-w-0 flex-1">
                       <Link href={`/teacher/bank/${it.id}`} className="font-medium hover:underline">
@@ -191,6 +215,9 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
                         <p className="line-clamp-2 text-sm text-slate-600">{it.description.replace(/\\_/g, "_")}</p>
                       ) : null}
                       <p className="mt-0.5 text-xs text-slate-500">
+                        {isDifficulty(it.difficulty) ? (
+                          <DifficultyBadge level={it.difficulty} labels={dict.randomize} className="mr-1.5" />
+                        ) : null}
                         <span className="text-violet-700">{dict.logic.typeShort[it.question_type]}</span> ·{" "}
                         {t(dict.questions.points, { n: Number(it.max_score) })}
                         {!current ? ` · ${categoryName.get(it.category_id) ?? ""}` : ""}

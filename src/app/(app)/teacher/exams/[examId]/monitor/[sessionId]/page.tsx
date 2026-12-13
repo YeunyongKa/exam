@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { orderForSession } from "@/lib/exam/randomize";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Flag, ShieldCheck } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
@@ -44,7 +45,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
   if (!session || session.examination_id !== examId || !session.exam) notFound();
   const exam = session.exam;
 
-  const [{ data: events }, { data: countsRaw }, { data: questions }, { data: extensions }] = await Promise.all([
+  const [{ data: events }, { data: countsRaw }, { data: questions }, { data: extensions }, { data: own }] = await Promise.all([
     supabase
       .from("exam_activity_logs")
       .select("id, event_type, severity, details, question_id, client_event_at, occurred_at")
@@ -59,11 +60,11 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
       .select("id, minutes, reason, reopened, previous_closes_at, new_closes_at, created_at, teacher:profiles!session_time_extensions_granted_by_fkey (full_name)")
       .eq("session_id", sessionId)
       .order("created_at", { ascending: true }),
+    supabase.from("examination_session_questions").select("question_id, position").eq("session_id", sessionId),
   ]);
   const counts = parseCounts(countsRaw);
-  const qNumber = new Map(
-    [...(questions ?? [])].sort((a, b) => a.position - b.position).map((q, i) => [q.id, i + 1]),
-  );
+  // Question numbers as this student saw them (their own order when drawn per student).
+  const qNumber = new Map(orderForSession(questions ?? [], own).map((q, i) => [q.id, i + 1]));
   const flags = activityFlags(counts, {
     requireFullscreen: exam.require_fullscreen,
     maxTabSwitchWarnings: exam.max_tab_switch_warnings,

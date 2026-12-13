@@ -13,6 +13,7 @@ import { Alert } from "@/components/ui/alert";
 import { ActionButton } from "@/components/forms";
 import { QuestionForm, TestCaseForm } from "./question-forms";
 import { LogicQuestionForm } from "./logic-question-form";
+import { parseDifficulty } from "@/lib/exam/randomize";
 import {
   authoringFromStored,
   GENERAL_TYPES,
@@ -177,6 +178,7 @@ export async function QuestionPage({
               labels={dict.questions}
               logicLabels={dict.logic}
               errors={dict.errors}
+              difficulty={{ value: parseDifficulty(question?.difficulty), labels: dict.randomize }}
             />
           ) : (
           <QuestionForm
@@ -200,6 +202,7 @@ export async function QuestionPage({
             locked={isLocked}
             labels={dict.questions}
             errors={dict.errors}
+            difficulty={{ value: parseDifficulty(question?.difficulty), labels: dict.randomize }}
           />
           )}
         </div>

@@ -8,6 +8,7 @@ import { parseGift, GIFT_MAX_TEXT } from "@/lib/bank/gift";
 import { parseTags, MAX_CATEGORY_NAME } from "@/lib/bank/tags";
 import { buildLogicQuestion, isLogicType, type LogicType } from "@/lib/exam/logic";
 import { parseLogicQuestionForm } from "@/lib/exam/logic-form";
+import { isDifficulty, parseDifficulty } from "@/lib/exam/randomize";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -145,6 +146,7 @@ export async function saveBankQuestion(_prev: FormState, formData: FormData): Pr
     created_by: g.user.id,
     question_type: v.questionType,
     tags: parseTags(formText(formData, "tags")),
+    difficulty: parseDifficulty(formData.get("difficulty")),
     source: "manual",
     ...columns,
   });
@@ -163,7 +165,11 @@ export async function saveBankDetails(_prev: FormState, formData: FormData): Pro
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("question_bank_items")
-    .update({ category_id: categoryId, tags: parseTags(formText(formData, "tags")) })
+    .update({
+      category_id: categoryId,
+      tags: parseTags(formText(formData, "tags")),
+      difficulty: parseDifficulty(formData.get("difficulty")),
+    })
     .eq("id", itemId)
     .select("id");
   if (error) return dbErrorState(error, "bank.details");
@@ -210,6 +216,7 @@ export async function importGift(_prev: FormState, formData: FormData): Promise<
     return { fields: { maxScore: "invalid_number" } };
   }
   const tags = parseTags(formText(formData, "tags"));
+  const difficulty = parseDifficulty(formData.get("difficulty"));
   const useFile = formText(formData, "where") !== "one";
 
   const parsed = parseGift(text);
@@ -255,6 +262,7 @@ export async function importGift(_prev: FormState, formData: FormData): Promise<
       max_score: maxScore,
       scoring_mode: "partial" as const,
       tags,
+      difficulty,
       source: "gift",
     });
   }
@@ -302,6 +310,8 @@ export async function drawBankItemsToExam(_prev: FormState, formData: FormData):
   const type = formText(formData, "type");
   const types = isLogicType(type) || type === "code" ? [type as LogicType | "code"] : undefined;
   const tag = parseTags(formText(formData, "tag"))[0];
+  const level = formText(formData, "difficulty");
+  const difficulty = isDifficulty(level) || level === "none" ? level : undefined;
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("draw_bank_items_to_exam", {
@@ -310,6 +320,7 @@ export async function drawBankItemsToExam(_prev: FormState, formData: FormData):
     p_count: count,
     ...(types ? { p_types: types } : {}),
     ...(tag ? { p_tag: tag } : {}),
+    ...(difficulty ? { p_difficulty: difficulty } : {}),
   });
   if (error) return dbErrorState(error, "bank.draw");
   if (!data) return { error: "bank_none_drawn" };

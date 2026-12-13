@@ -11,6 +11,8 @@ import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "
 import type { FormState } from "@/lib/actions/helpers";
 import { NumberedCode } from "@/components/exam/logic-pane";
 import { ImageUploadButton } from "@/components/exam/image-upload";
+import { DifficultySelect } from "@/components/difficulty";
+import type { Difficulty } from "@/lib/exam/randomize";
 
 export type LogicQuestionValues = {
   id: string;
@@ -51,6 +53,7 @@ export function LogicQuestionForm({
   action = saveLogicQuestion,
   hidden = {},
   defaultMaxScore = 10,
+  difficulty,
 }: {
   /** The examination; without one (question bank) pictures cannot be uploaded. */
   examId: string | null;
@@ -66,6 +69,8 @@ export function LogicQuestionForm({
   /** Extra hidden fields for `action`. */
   hidden?: Record<string, string>;
   defaultMaxScore?: number;
+  /** Shown when given: the question's difficulty field. */
+  difficulty?: { value: Difficulty | null; labels: Dictionary["randomize"] };
 }) {
   const { state, onSubmit, pending } = useFormAction(action);
   const err = (k: string) => fieldError(state, errors, k);
@@ -118,6 +123,11 @@ export function LogicQuestionForm({
           />
         </Field>
         {examId ? <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} /> : null}
+        {difficulty ? (
+          <div className="md:w-1/3">
+            <DifficultySelect id="difficulty" value={difficulty.value} labels={difficulty.labels} />
+          </div>
+        ) : null}
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={labels.maxScore} htmlFor="maxScore" error={err("maxScore")}>
             <Input

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
 import { ImageUploadButton } from "@/components/exam/image-upload";
+import { DifficultySelect } from "@/components/difficulty";
+import type { Difficulty } from "@/lib/exam/randomize";
 
 export type QuestionValues = {
   id: string;
@@ -27,6 +29,7 @@ export function QuestionForm({
   locked,
   labels,
   errors,
+  difficulty,
 }: {
   examId: string;
   question?: QuestionValues;
@@ -34,6 +37,7 @@ export function QuestionForm({
   locked: boolean;
   labels: Dictionary["questions"];
   errors: Messages;
+  difficulty?: { value: Difficulty | null; labels: Dictionary["randomize"] };
 }) {
   const { state, onSubmit, pending } = useFormAction(saveQuestion);
   const err = (k: string) => fieldError(state, errors, k);
@@ -58,6 +62,11 @@ export function QuestionForm({
           />
         </Field>
         <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} />
+        {difficulty ? (
+          <div className="md:w-1/3">
+            <DifficultySelect id="difficulty" value={difficulty.value} labels={difficulty.labels} />
+          </div>
+        ) : null}
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={labels.maxScore} htmlFor="maxScore" error={err("maxScore")}>
             <Input
