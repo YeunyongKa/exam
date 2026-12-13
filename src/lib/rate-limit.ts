@@ -41,4 +41,6 @@ export const LIMITS = {
   regrade: { limit: 20, windowSeconds: 60 },
   // Behaviour log batches from the examination page (Phase 6).
   activity: { limit: 120, windowSeconds: 60 },
+  // The open examination page asks every 30 s whether the teacher gave extra time.
+  sessionTiming: { limit: 30, windowSeconds: 60 },
 } as const;

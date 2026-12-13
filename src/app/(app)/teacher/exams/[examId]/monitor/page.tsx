@@ -52,13 +52,16 @@ export default async function MonitorPage({
     allowLeavePage: exam.allow_leave_page,
   };
 
-  const [{ data: sessions }, { data: summary, error: summaryError }] = await Promise.all([
+  const [{ data: sessions }, { data: summary, error: summaryError }, { data: extensions }] = await Promise.all([
     supabase
       .from("examination_sessions")
-      .select("id, status, deadline_at, submitted_at, review_status, student:profiles (full_name, student_id)")
+      .select("id, status, deadline_at, extra_seconds, submitted_at, review_status, student:profiles (full_name, student_id)")
       .eq("examination_id", examId),
     supabase.rpc("examination_activity_summary", { p_examination_id: examId }),
+    supabase.from("session_time_extensions").select("session_id, minutes").eq("examination_id", examId),
   ]);
+  const extraMinutes = new Map<string, number>();
+  for (const x of extensions ?? []) extraMinutes.set(x.session_id, (extraMinutes.get(x.session_id) ?? 0) + x.minutes);
   if (summaryError) console.error("[monitor]", summaryError.message);
   const bySession = new Map((summary ?? []).map((r) => [r.session_id, r]));
 
@@ -98,7 +101,8 @@ export default async function MonitorPage({
     );
   const flaggedCount = rows.filter((r) => r.needsReview).length;
   const examRunning =
-    exam.status === "published" && now >= new Date(exam.start_at).getTime() && now < new Date(exam.end_at).getTime();
+    (exam.status === "published" && now >= new Date(exam.start_at).getTime() && now < new Date(exam.end_at).getTime()) ||
+    rows.some((r) => r.running);
 
   const over = (n: number, max: number, applies: boolean) =>
     applies && n > max ? "rounded bg-red-600 px-1.5 font-semibold text-white" : n > 0 ? "font-medium text-red-700" : "text-slate-500";
@@ -177,6 +181,11 @@ export default async function MonitorPage({
                   </td>
                   <td className="px-4 py-2 text-slate-600">
                     {s.status === "in_progress" && !running ? ws.timeUp : (sessionLabel[s.status] ?? s.status)}
+                    {extraMinutes.has(s.id) ? (
+                      <span className="ml-1.5" data-testid="extra-time-badge">
+                        <Badge tone="amber">{t(L.extendBadge, { minutes: extraMinutes.get(s.id) ?? 0 })}</Badge>
+                      </span>
+                    ) : null}
                   </td>
                   <td className={`px-4 py-2 text-center tabular-nums ${over(counts.leaves, exam.max_tab_switch_warnings, !exam.allow_leave_page)}`} data-testid="cell-leaves">
                     {counts.leaves}

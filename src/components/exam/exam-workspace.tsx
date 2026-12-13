@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import {
   finishExam,
+  getSessionTiming,
   previewLogicAnswer,
   saveAnswer,
   saveLogicAnswer,
@@ -345,21 +346,58 @@ function Workspace(props: InnerProps) {
   // --- Server-authoritative countdown ---
   const serverNowMs = useMemo(() => new Date(props.serverNow).getTime(), [props.serverNow]);
   const [clock, setClock] = useState<{ now: number; offset: number } | null>(null);
-  const clockOffset = useRef(0);
+  // Server time - browser time, measured when the page opens and again on
+  // every timing check.
+  const offsetRef = useRef<number | null>(null);
   useEffect(() => {
-    // Server time - browser time, measured once when the page opens.
-    const offset = serverNowMs - Date.now();
-    clockOffset.current = offset;
-    const tick = () => setClock({ now: Date.now(), offset });
+    offsetRef.current = serverNowMs - Date.now();
+    const tick = () => setClock({ now: Date.now(), offset: offsetRef.current ?? 0 });
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [serverNowMs]);
+
+  // The teacher can give this student extra time (or reopen the session)
+  // while the page is open: ask the server now and then, and right after the
+  // time runs out, so the countdown follows without a reload.
+  const [closesAt, setClosesAt] = useState(session?.closesAt ?? "");
+  const [extendedTo, setExtendedTo] = useState<string | null>(null);
+  const timingSessionId = mode === "preview" ? null : (session?.id ?? null);
+  const checkTiming = useCallback(async () => {
+    if (!timingSessionId) return;
+    let r: Awaited<ReturnType<typeof getSessionTiming>>;
+    try {
+      r = await getSessionTiming({ sessionId: timingSessionId });
+    } catch {
+      return; // offline: try again at the next check
+    }
+    if (!r.ok) return;
+    offsetRef.current = new Date(r.serverNow).getTime() - Date.now();
+    if (mode === "readonly") {
+      // Reopened by the teacher: load the page again as a running examination.
+      if (r.running) router.refresh();
+      return;
+    }
+    if (r.status !== "in_progress") return;
+    setClosesAt((prev) => {
+      if (new Date(r.closesAt).getTime() > new Date(prev).getTime()) {
+        setExtendedTo(r.closesAt);
+        return r.closesAt;
+      }
+      return prev;
+    });
+  }, [timingSessionId, mode, router]);
+  useEffect(() => {
+    if (!timingSessionId) return;
+    const id = setInterval(() => void checkTiming(), 30_000);
+    return () => clearInterval(id);
+  }, [timingSessionId, checkTiming]);
+
   const remaining =
     session && mode === "exam"
       ? clock === null
-        ? remainingMs(session.closesAt, serverNowMs, 0)
-        : remainingMs(session.closesAt, clock.now, clock.offset)
+        ? remainingMs(closesAt, serverNowMs, 0)
+        : remainingMs(closesAt, clock.now, clock.offset)
       : null;
   const expired = mode === "exam" && remaining !== null && remaining <= 0;
   const editable = mode === "preview" || (mode === "exam" && !expired && !finishing);
@@ -379,10 +417,14 @@ function Workspace(props: InnerProps) {
     questionId: question?.id,
     labels: props.proctorLabels,
   });
-  // Time is up: the rules no longer apply, so give the screen back.
+  // Time is up: the rules no longer apply, so give the screen back. Ask once
+  // more whether the teacher has just added time.
   useEffect(() => {
-    if (expired) void exitFullscreen(document);
-  }, [expired]);
+    if (!expired) return;
+    void exitFullscreen(document);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state changes only after the server answers
+    void checkTiming();
+  }, [expired, checkTiming]);
 
   // --- Saving ---
   const inFlight = useRef<Record<string, boolean>>({});
@@ -416,7 +458,7 @@ function Workspace(props: InnerProps) {
           lang,
           code: drafts.current[qid]?.[lang] ?? "",
           baseRevision: serverRev.current[qid] ?? 0,
-          editedAt: Date.now() + clockOffset.current,
+          editedAt: Date.now() + (offsetRef.current ?? 0),
         };
       } else {
         remove.push(qid);
@@ -590,6 +632,10 @@ function Workspace(props: InnerProps) {
 
   // Last save a few seconds before time is up.
   const finalSaveDone = useRef(false);
+  useEffect(() => {
+    // Extra time: the last save happens again before the new end.
+    finalSaveDone.current = false;
+  }, [closesAt]);
   useEffect(() => {
     if (mode === "exam" && remaining !== null && remaining <= 5000 && remaining > 0 && !finalSaveDone.current) {
       finalSaveDone.current = true;
@@ -846,6 +892,13 @@ function Workspace(props: InnerProps) {
       ) : expired ? (
         <p role="alert" className="border-b border-red-700 bg-red-600 px-4 py-1.5 text-sm font-semibold text-white" data-testid="time-up">
           {L.timeUpNote}
+        </p>
+      ) : extendedTo ? (
+        <p role="status" className="flex items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-sm font-medium text-emerald-900" data-testid="time-extended">
+          <span>{t(L.timeExtended, { time: timeFmt.format(new Date(extendedTo)) })}</span>
+          <button type="button" className="text-xs text-emerald-800 underline" onClick={() => setExtendedTo(null)}>
+            {L.dismiss}
+          </button>
         </p>
       ) : null}
 
