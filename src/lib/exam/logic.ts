@@ -1,20 +1,47 @@
 /**
- * Code-logic questions that are graded without running code (pure helpers,
- * no I/O, unit-tested). The teacher's text is turned into two parts:
+ * Questions answered in the browser without running code (pure helpers, no
+ * I/O, unit-tested): the general types for any subject (multiple choice,
+ * true/false, short answer, essay) and the code-reading types (Parsons,
+ * fill-in code, predict output, find the bug). The teacher's input is turned
+ * into two parts:
  *
  *   content    what students see (stored on examination_questions.content)
  *   answerKey  the answer (stored in question_answer_keys, teachers only)
  *
  * The database grades answers itself (private.grade_logic_answer); the JSON
- * shapes here must match what that function reads.
+ * shapes here must match what that function reads. Essays are the exception:
+ * the teacher gives their score.
  */
 
-export const LOGIC_TYPES = ["multiple_choice", "parsons", "fill_blank", "predict_output", "find_bug"] as const;
+export const LOGIC_TYPES = [
+  "multiple_choice",
+  "true_false",
+  "short_answer",
+  "essay",
+  "parsons",
+  "fill_blank",
+  "predict_output",
+  "find_bug",
+] as const;
 export type LogicType = (typeof LOGIC_TYPES)[number];
 export type QuestionType = "code" | LogicType;
 
+/** Question types for any subject. */
+export const GENERAL_TYPES = ["multiple_choice", "true_false", "short_answer", "essay"] as const satisfies readonly LogicType[];
+/** Question types about program code (programming courses). */
+export const PROGRAMMING_TYPES = ["code", "parsons", "fill_blank", "predict_output", "find_bug"] as const satisfies readonly QuestionType[];
+
 export function isLogicType(t: unknown): t is LogicType {
   return typeof t === "string" && (LOGIC_TYPES as readonly string[]).includes(t);
+}
+
+export function isProgrammingType(t: unknown): boolean {
+  return typeof t === "string" && (PROGRAMMING_TYPES as readonly string[]).includes(t);
+}
+
+/** Types the teacher grades by hand (no automatic score). */
+export function isManualType(t: unknown): t is "essay" {
+  return t === "essay";
 }
 
 export const MAX_LOGIC_LINES = 80;
@@ -25,6 +52,13 @@ export const MAX_OPTIONS = 10;
 export const MAX_OPTION_LENGTH = 2000;
 /** Separates accepted answers inside a blank: {{i < n ||| i <= n - 1}} */
 export const BLANK_ALTERNATIVE = "|||";
+export const MAX_SHORT_ANSWERS = 20;
+export const MAX_SHORT_ANSWER_LENGTH = 500;
+/** What a student can type in a short-answer box. */
+export const SHORT_ANSWER_INPUT_LENGTH = 1000;
+export const ESSAY_DEFAULT_LENGTH = 5000;
+export const ESSAY_MIN_LENGTH = 100;
+export const ESSAY_MAX_LENGTH = 20_000;
 
 // --- Student-visible content -------------------------------------------------
 export type ParsonsContent = { language: string; lines: string[]; indent: boolean };
@@ -33,13 +67,19 @@ export type PredictOutputContent = { language: string; code: string };
 export type FindBugContent = { language: string; lines: string[]; bug_count?: number };
 export type ChoiceOption = { id: string; text: string };
 export type MultipleChoiceContent = { language: string; options: ChoiceOption[]; multiple: boolean; shuffle: boolean };
+export type TrueFalseContent = { language: string };
+export type ShortAnswerContent = { language: string };
+export type EssayContent = { language: string; max_length: number };
 
 export type LogicContent =
   | ({ type: "parsons" } & ParsonsContent)
   | ({ type: "fill_blank" } & FillBlankContent)
   | ({ type: "predict_output" } & PredictOutputContent)
   | ({ type: "find_bug" } & FindBugContent)
-  | ({ type: "multiple_choice" } & MultipleChoiceContent);
+  | ({ type: "multiple_choice" } & MultipleChoiceContent)
+  | ({ type: "true_false" } & TrueFalseContent)
+  | ({ type: "short_answer" } & ShortAnswerContent)
+  | ({ type: "essay" } & EssayContent);
 
 // --- Answers ---------------------------------------------------------------------
 export type ParsonsAnswer = { order: number[]; indent: number[] };
@@ -47,7 +87,17 @@ export type FillBlankAnswer = { blanks: string[] };
 export type PredictOutputAnswer = { output: string };
 export type FindBugAnswer = { lines: number[] };
 export type MultipleChoiceAnswer = { selected: string[] };
-export type LogicAnswer = ParsonsAnswer | FillBlankAnswer | PredictOutputAnswer | FindBugAnswer | MultipleChoiceAnswer;
+export type TrueFalseAnswer = { value: boolean | null };
+/** Short answer and essay. */
+export type TextAnswer = { text: string };
+export type LogicAnswer =
+  | ParsonsAnswer
+  | FillBlankAnswer
+  | PredictOutputAnswer
+  | FindBugAnswer
+  | MultipleChoiceAnswer
+  | TrueFalseAnswer
+  | TextAnswer;
 
 // --- Teacher input -----------------------------------------------------------------
 export type LogicAuthoring = {
@@ -66,6 +116,14 @@ export type LogicAuthoring = {
   correctOptions?: number[];
   multipleAnswers?: boolean;
   shuffleOptions?: boolean;
+  /** True/false: the right answer. */
+  trueFalseAnswer?: boolean | null;
+  /** Short answer: accepted answers, and how far off a number may be. */
+  shortAnswers?: string[];
+  tolerance?: number | null;
+  /** Essay: longest answer (characters) and notes for grading (teachers only). */
+  essayMaxLength?: number;
+  essayGuide?: string;
 };
 
 export type BuildResult =
@@ -291,11 +349,74 @@ export function optionOrder(content: MultipleChoiceContent, seed: string): Choic
   return content.shuffle ? shuffled(content.options, seededRandom(seed)) : content.options;
 }
 
+/** "3.14", "-2", "1,000", "6.02e23" as a number (same rule as private.parse_number). */
+export function parseNumber(text: string): number | null {
+  const v = text.replace(/[\s,]/g, "");
+  if (v.length === 0 || v.length > 40 || !/^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]{1,2})?$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function buildTrueFalse(a: LogicAuthoring): BuildResult {
+  if (typeof a.trueFalseAnswer !== "boolean") return fail("trueFalseAnswer", "true_false_pick");
+  return { ok: true, content: {}, answerKey: { correct: a.trueFalseAnswer } };
+}
+
+/** One accepted answer per line; blank lines and repeats are dropped. */
+export function shortAnswerList(text: string): string[] {
+  return [
+    ...new Set(
+      normalizeNewlines(text)
+        .split("\n")
+        .map((s) => s.trim().replace(/\s+/g, " "))
+        .filter((s) => s !== ""),
+    ),
+  ];
+}
+
+export function buildShortAnswer(a: LogicAuthoring): BuildResult {
+  const answers = [...new Set((a.shortAnswers ?? []).map((s) => s.trim().replace(/\s+/g, " ")).filter((s) => s !== ""))];
+  if (answers.length === 0) return fail("shortAnswers", "short_no_answers");
+  if (answers.length > MAX_SHORT_ANSWERS) return fail("shortAnswers", "short_too_many");
+  if (answers.some((s) => s.length > MAX_SHORT_ANSWER_LENGTH)) return fail("shortAnswers", "too_long");
+  const tolerance = a.tolerance ?? null;
+  if (tolerance !== null) {
+    if (!Number.isFinite(tolerance) || tolerance < 0) return fail("tolerance", "invalid_number");
+    if (!answers.some((s) => parseNumber(s) !== null)) return fail("tolerance", "short_tolerance_needs_number");
+  }
+  return {
+    ok: true,
+    content: {},
+    answerKey: {
+      answers,
+      ignore_case: a.ignoreCase,
+      ignore_whitespace: a.ignoreWhitespace,
+      tolerance,
+    },
+  };
+}
+
+export function buildEssay(a: LogicAuthoring): BuildResult {
+  const max = a.essayMaxLength ?? ESSAY_DEFAULT_LENGTH;
+  if (!Number.isInteger(max) || max < ESSAY_MIN_LENGTH || max > ESSAY_MAX_LENGTH) {
+    return fail("essayMaxLength", "essay_length_range");
+  }
+  const guide = normalizeNewlines(a.essayGuide ?? "").trim();
+  if (guide.length > MAX_LOGIC_SOURCE) return fail("essayGuide", "too_long");
+  return { ok: true, content: { max_length: max }, answerKey: { guide } };
+}
+
 export function buildLogicQuestion(a: LogicAuthoring, random?: () => number): BuildResult {
   if (normalizeNewlines(a.source).length > MAX_LOGIC_SOURCE) return fail("source", "too_long");
   switch (a.type) {
     case "multiple_choice":
       return buildMultipleChoice(a);
+    case "true_false":
+      return buildTrueFalse(a);
+    case "short_answer":
+      return buildShortAnswer(a);
+    case "essay":
+      return buildEssay(a);
     case "parsons":
       return buildParsons(a, random);
     case "fill_blank":
@@ -332,7 +453,7 @@ export function authoringFromStored(
     source: type === "predict_output" ? str(c.code) : str(k.source),
     parsonsIndent: c.indent === true,
     ignoreCase: k.ignore_case === true,
-    ignoreWhitespace: k.ignore_whitespace !== false,
+    ignoreWhitespace: type === "short_answer" ? k.ignore_whitespace === true : k.ignore_whitespace !== false,
     expectedOutputs: Array.isArray(k.outputs) ? k.outputs.filter((o): o is string => typeof o === "string") : [],
     bugLines: nums(k.lines),
     revealBugCount: typeof c.bug_count === "number",
@@ -347,6 +468,19 @@ export function authoringFromStored(
             shuffleOptions: c.shuffle === true,
           };
         })()
+      : {}),
+    ...(type === "true_false" ? { trueFalseAnswer: typeof k.correct === "boolean" ? k.correct : null } : {}),
+    ...(type === "short_answer"
+      ? {
+          shortAnswers: Array.isArray(k.answers) ? k.answers.filter((s): s is string => typeof s === "string") : [],
+          tolerance: typeof k.tolerance === "number" ? k.tolerance : null,
+        }
+      : {}),
+    ...(type === "essay"
+      ? {
+          essayMaxLength: typeof c.max_length === "number" ? c.max_length : ESSAY_DEFAULT_LENGTH,
+          essayGuide: str(k.guide),
+        }
       : {}),
   };
 }
@@ -378,6 +512,13 @@ export function parseContent(type: LogicType, content: unknown): LogicContent {
         : [];
       return { type, language, options, multiple: c.multiple === true, shuffle: c.shuffle === true };
     }
+    case "true_false":
+    case "short_answer":
+      return { type, language };
+    case "essay": {
+      const max = typeof c.max_length === "number" && c.max_length > 0 ? Math.min(ESSAY_MAX_LENGTH, c.max_length) : ESSAY_DEFAULT_LENGTH;
+      return { type, language, max_length: max };
+    }
     case "find_bug":
       return {
         type,
@@ -401,6 +542,11 @@ export function emptyAnswer(content: LogicContent): LogicAnswer {
       return { lines: [] };
     case "multiple_choice":
       return { selected: [] };
+    case "true_false":
+      return { value: null };
+    case "short_answer":
+    case "essay":
+      return { text: "" };
   }
 }
 
@@ -435,6 +581,12 @@ export function coerceAnswer(content: LogicContent, saved: unknown): LogicAnswer
       const sel = Array.isArray(s.selected) ? s.selected.filter((x): x is string => typeof x === "string" && ids.has(x)) : [];
       return { selected: content.multiple ? [...new Set(sel)].sort() : sel.slice(0, 1) };
     }
+    case "true_false":
+      return { value: typeof s.value === "boolean" ? s.value : null };
+    case "short_answer":
+      return { text: typeof s.text === "string" ? s.text.slice(0, SHORT_ANSWER_INPUT_LENGTH) : "" };
+    case "essay":
+      return { text: typeof s.text === "string" ? s.text.slice(0, content.max_length) : "" };
     case "find_bug": {
       const lines = Array.isArray(s.lines) ? s.lines : [];
       return {
@@ -448,7 +600,41 @@ export function coerceAnswer(content: LogicContent, saved: unknown): LogicAnswer
 
 /** Whether the student has done anything yet (for the "answered" dot). */
 export function isAnswered(content: LogicContent, answer: LogicAnswer): boolean {
+  if (content.type === "short_answer" || content.type === "essay") return (answer as TextAnswer).text.trim() !== "";
   return JSON.stringify(answer) !== JSON.stringify(emptyAnswer(content));
+}
+
+/** Words in an essay (Thai has no spaces between words, so characters are shown too). */
+export function countWords(text: string): number {
+  return text.trim() === "" ? 0 : text.trim().split(/\s+/).length;
+}
+
+/**
+ * Images in question text: "![alt](/api/exam-image/<exam>/<file>)". Option
+ * texts are shown as plain text, so images in them are found with this and
+ * drawn separately.
+ */
+export const EXAM_IMAGE_PREFIX = "/api/exam-image/";
+const IMAGE_MARK = /!\[([^\]\n]{0,200})\]\((\/api\/exam-image\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:png|jpe?g|gif|webp))\)/g;
+
+export type TextPiece = { kind: "text"; text: string } | { kind: "image"; alt: string; src: string };
+
+export function splitImages(text: string): TextPiece[] {
+  const pieces: TextPiece[] = [];
+  let last = 0;
+  for (const m of text.matchAll(IMAGE_MARK)) {
+    const at = m.index ?? 0;
+    if (at > last) pieces.push({ kind: "text", text: text.slice(last, at) });
+    pieces.push({ kind: "image", alt: m[1], src: m[2] });
+    last = at + m[0].length;
+  }
+  if (last < text.length) pieces.push({ kind: "text", text: text.slice(last) });
+  return pieces;
+}
+
+/** Markdown that shows an uploaded image. */
+export function imageMarkdown(path: string, alt = "image"): string {
+  return `![${alt.replace(/[\[\]\n]/g, " ").slice(0, 100)}](${EXAM_IMAGE_PREFIX}${path})`;
 }
 
 /** Moves one Parsons block (and its indentation) from position `from` to `to`. */

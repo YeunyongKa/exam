@@ -6,6 +6,7 @@ import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
+import { ImageUploadButton } from "@/components/exam/image-upload";
 
 export type QuestionValues = {
   id: string;
@@ -56,6 +57,7 @@ export function QuestionForm({
             invalid={!!err("description")}
           />
         </Field>
+        <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} />
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={labels.maxScore} htmlFor="maxScore" error={err("maxScore")}>
             <Input

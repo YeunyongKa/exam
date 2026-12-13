@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import {
+  countWords,
   moveBlock,
+  SHORT_ANSWER_INPUT_LENGTH,
   optionOrder,
   setIndent,
   toggleOption,
@@ -16,12 +18,15 @@ import {
   type MultipleChoiceContent,
   type ParsonsAnswer,
   type PredictOutputAnswer,
+  type TextAnswer,
+  type TrueFalseAnswer,
 } from "@/lib/exam/logic";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
+import { OptionText } from "./option-text";
 
 type Labels = Dictionary["logic"];
 
-/** Answer area of a code-logic question (no editor, nothing runs). */
+/** Answer area of a question answered in the browser (no editor, nothing runs). */
 export function LogicAnswerArea({
   content,
   answer,
@@ -48,6 +53,21 @@ export function LogicAnswerArea({
           content={content}
           seed={seed}
           answer={answer as MultipleChoiceAnswer}
+          onChange={onChange}
+          editable={editable}
+          style={style}
+          L={L}
+        />
+      );
+    case "true_false":
+      return <TrueFalse answer={answer as TrueFalseAnswer} onChange={onChange} editable={editable} style={style} L={L} seed={seed} />;
+    case "short_answer":
+      return <ShortAnswer answer={answer as TextAnswer} onChange={onChange} editable={editable} style={style} L={L} />;
+    case "essay":
+      return (
+        <Essay
+          answer={answer as TextAnswer}
+          maxLength={content.max_length}
           onChange={onChange}
           editable={editable}
           style={style}
@@ -420,12 +440,102 @@ function MultipleChoice({
               className="mt-1 size-4"
             />
             <span className="w-5 shrink-0 font-medium text-slate-500">{String.fromCharCode(65 + i)}.</span>
-            <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap" style={style}>
-              {o.text}
-            </span>
+            <OptionText text={o.text} style={style} />
           </label>
         );
       })}
     </fieldset>
+  );
+}
+
+function TrueFalse({
+  answer,
+  onChange,
+  editable,
+  style,
+  L,
+  seed,
+}: Common & { answer: TrueFalseAnswer; seed: string }) {
+  return (
+    <fieldset className="space-y-2" data-testid="true-false">
+      <legend className="mb-2 text-sm text-slate-600">{L.instructions.true_false}</legend>
+      <div className="flex flex-wrap gap-3">
+        {([true, false] as const).map((v) => {
+          const checked = answer.value === v;
+          return (
+            <label
+              key={String(v)}
+              className={`flex min-w-36 cursor-pointer items-center gap-3 rounded-md border bg-white px-4 py-3 ${
+                checked ? "border-brand-600 ring-1 ring-brand-600" : "border-slate-200 hover:border-slate-300"
+              } ${editable ? "" : "cursor-default"}`}
+              data-testid={`tf-${v}`}
+            >
+              <input
+                type="radio"
+                name={`tf-${seed}`}
+                checked={checked}
+                disabled={!editable}
+                onChange={() => onChange({ value: v })}
+                className="size-4"
+              />
+              <span className="font-medium" style={style}>
+                {v ? L.trueLabel : L.falseLabel}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function ShortAnswer({ answer, onChange, editable, style, L }: Common & { answer: TextAnswer }) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm text-slate-600">{L.instructions.short_answer}</span>
+      <input
+        type="text"
+        value={answer.text}
+        onChange={(e) => onChange({ text: e.target.value })}
+        readOnly={!editable}
+        maxLength={SHORT_ANSWER_INPUT_LENGTH}
+        autoComplete="off"
+        spellCheck={false}
+        className="block w-full max-w-xl rounded-md border border-slate-300 bg-white px-3 py-2 focus:border-brand-600 focus:ring-1 focus:ring-brand-600 focus:outline-none"
+        style={style}
+        placeholder={L.shortAnswerPlaceholder}
+        data-testid="short-answer"
+      />
+    </label>
+  );
+}
+
+function Essay({
+  answer,
+  maxLength,
+  onChange,
+  editable,
+  style,
+  L,
+}: Common & { answer: TextAnswer; maxLength: number }) {
+  const used = answer.text.length;
+  return (
+    <div className="flex h-full min-h-[320px] flex-col gap-2">
+      <p className="text-sm text-slate-600">{L.instructions.essay}</p>
+      <textarea
+        value={answer.text}
+        onChange={(e) => onChange({ text: e.target.value.slice(0, maxLength) })}
+        readOnly={!editable}
+        maxLength={maxLength}
+        rows={14}
+        className="block min-h-[280px] w-full flex-1 resize-y rounded-md border border-slate-300 bg-white px-3 py-2 leading-relaxed focus:border-brand-600 focus:ring-1 focus:ring-brand-600 focus:outline-none"
+        style={style}
+        aria-label={L.essayAnswer}
+        data-testid="essay-answer"
+      />
+      <p className={`text-right text-xs tabular-nums ${used >= maxLength ? "text-red-700" : "text-slate-500"}`} data-testid="essay-count">
+        {t(L.essayCount, { used: used.toLocaleString(), max: maxLength.toLocaleString(), words: countWords(answer.text) })}
+      </p>
+    </div>
   );
 }

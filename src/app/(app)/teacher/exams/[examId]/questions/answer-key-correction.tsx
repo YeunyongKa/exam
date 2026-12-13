@@ -40,6 +40,9 @@ function Reason({ L, id }: { L: L; id: string }) {
 }
 
 export type KeyDefaults = {
+  trueFalse?: boolean | null;
+  answers?: string;
+  tolerance?: number | null;
   correct?: string[];
   blanks?: string[];
   ignoreCase?: boolean;
@@ -98,6 +101,47 @@ export function LogicKeyCorrectionForm({
           {!content.multiple ? <p className="text-xs text-slate-500">{L.correctOptionsHint}</p> : null}
           {err("correct") ? <p className="text-xs text-red-700">{err("correct")}</p> : null}
         </fieldset>
+      ) : null}
+
+      {content.type === "true_false" ? (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-slate-700">{L.trueFalse}</legend>
+          <div className="flex gap-4">
+            {(["true", "false"] as const).map((v) => (
+              <label key={v} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm">
+                <input
+                  type="radio"
+                  name="trueFalse"
+                  value={v}
+                  defaultChecked={defaults.trueFalse === (v === "true")}
+                  className="size-4"
+                  data-testid={`correct-tf-${v}`}
+                />
+                {v === "true" ? L.trueLabel : L.falseLabel}
+              </label>
+            ))}
+          </div>
+          {err("trueFalse") ? <p className="text-xs text-red-700">{err("trueFalse")}</p> : null}
+        </fieldset>
+      ) : null}
+
+      {content.type === "short_answer" ? (
+        <div className="space-y-3">
+          <Field label={L.shortAnswers} htmlFor="corr-answers" error={err("answers")} hint={L.shortAnswersHint}>
+            <Textarea id="corr-answers" name="answers" rows={4} defaultValue={defaults.answers ?? ""} data-testid="corr-answers" />
+          </Field>
+          <Field label={L.tolerance} htmlFor="corr-tolerance" error={err("tolerance")} hint={L.toleranceHint}>
+            <Input
+              id="corr-tolerance"
+              name="tolerance"
+              inputMode="decimal"
+              defaultValue={defaults.tolerance ?? ""}
+              className="w-40"
+            />
+          </Field>
+          <Checkbox name="ignoreCase" label={L.ignoreCase} defaultChecked={defaults.ignoreCase} id="corr-case" />
+          <Checkbox name="ignoreWhitespace" label={L.ignoreAllSpaces} defaultChecked={defaults.ignoreWhitespace} id="corr-ws" />
+        </div>
       ) : null}
 
       {content.type === "fill_blank" ? (

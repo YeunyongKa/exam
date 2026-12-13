@@ -386,6 +386,11 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
               {t(L.ungraded, { n: data.ungraded })}
             </p>
           ) : null}
+          {data.waitingForTeacher > 0 ? (
+            <p className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700" role="alert" data-testid="essays-waiting">
+              {t(L.essaysWaiting, { n: data.waitingForTeacher })}
+            </p>
+          ) : null}
           {data.exams.length > 0 && table.rows.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm" data-testid="score-table">

@@ -171,8 +171,17 @@ export function testCaseFormValues(formData: FormData) {
   };
 }
 
-// Code-logic questions (graded without running code) -------------------------
-export const LOGIC_QUESTION_TYPES = ["multiple_choice", "parsons", "fill_blank", "predict_output", "find_bug"] as const;
+// Questions answered without running code (any subject, and code reading) ----
+export const LOGIC_QUESTION_TYPES = [
+  "multiple_choice",
+  "true_false",
+  "short_answer",
+  "essay",
+  "parsons",
+  "fill_blank",
+  "predict_output",
+  "find_bug",
+] as const;
 
 export const logicQuestionSchema = z.object({
   questionType: z.enum(LOGIC_QUESTION_TYPES),
@@ -196,6 +205,15 @@ export const logicQuestionSchema = z.object({
   correctOptions: z.array(z.coerce.number().int().min(0).max(9)).max(10),
   multipleAnswers: checkbox,
   shuffleOptions: checkbox,
+  trueFalseAnswer: z.enum(["true", "false", ""]).transform((v) => (v === "" ? null : v === "true")),
+  shortAnswers: z.string().max(20000, "too_long"),
+  tolerance: z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : Number(v.replace(",", "."))))
+    .pipe(z.number("invalid_number").min(0, "invalid_number").max(1e12, "invalid_number").nullable()),
+  essayMaxLength: z.coerce.number("invalid_number").int("invalid_number"),
+  essayGuide: z.string().max(20000, "too_long"),
 });
 export type LogicQuestionInput = z.infer<typeof logicQuestionSchema>;
 
@@ -221,5 +239,10 @@ export function logicQuestionFormValues(formData: FormData) {
     correctOptions: formData.getAll("optionCorrect").map(String),
     multipleAnswers: formData.get("multipleAnswers"),
     shuffleOptions: formData.get("shuffleOptions"),
+    trueFalseAnswer: String(formData.get("trueFalseAnswer") ?? ""),
+    shortAnswers: text("shortAnswers"),
+    tolerance: text("tolerance"),
+    essayMaxLength: formData.get("essayMaxLength") || "5000",
+    essayGuide: text("essayGuide"),
   };
 }

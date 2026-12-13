@@ -48,6 +48,14 @@ function failed(error: DbError, context: string): FormState {
   return { error: key };
 }
 
+/** "" → null (exact match), otherwise a number (NaN when it is not one). */
+function toleranceOf(text: string): number | null {
+  const v = text.trim().replace(",", ".");
+  if (v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+}
+
 const reasonOf = (formData: FormData) => formText(formData, "reason").trim().slice(0, 1000);
 
 /** New answer key of a code-logic / multiple-choice question. */
@@ -80,7 +88,11 @@ export async function correctAnswerKey(_prev: FormState, formData: FormData): Pr
     source: formText(formData, "source"),
     ignoreCase: formData.get("ignoreCase") === "on",
     ignoreWhitespace: formData.get("ignoreWhitespace") === "on",
+    trueFalse: formText(formData, "trueFalse") === "true" ? true : formText(formData, "trueFalse") === "false" ? false : null,
+    answers: formText(formData, "answers").slice(0, 20000),
+    tolerance: toleranceOf(formText(formData, "tolerance")),
   };
+  if (input.tolerance !== null && Number.isNaN(input.tolerance)) return { fields: { tolerance: "invalid_number" } };
   const built = correctedAnswerKey(question.question_type, question.content, key?.answer_key, input);
   if (!built.ok) return { fields: { [built.field]: built.error } };
 

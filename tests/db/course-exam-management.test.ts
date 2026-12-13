@@ -96,10 +96,11 @@ describe.skipIf(!hasDb())("course and examination management", () => {
 
     it("cannot be published while incomplete, and reports what is missing", async () => {
       const { data: problems } = await teacher.rpc("examination_publish_problems", { p_examination_id: examId });
-      expect(problems).toEqual(["no_questions", "no_languages"]);
+      // Languages are asked for only once there is a programming question.
+      expect(problems).toEqual(["no_questions"]);
       const { error } = await teacher.from("examinations").update({ status: "published" }).eq("id", examId);
       expect(error?.message).toMatch(/EXAM_NOT_PUBLISHABLE/);
-      expect(error?.details).toBe("no_questions,no_languages");
+      expect(error?.details).toBe("no_questions");
     });
 
     it("other teachers cannot read the readiness of someone else's exam", async () => {

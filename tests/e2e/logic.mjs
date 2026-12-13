@@ -32,7 +32,7 @@ const examId = crypto.randomUUID();
 const iso = (m) => new Date(Date.now() + m * 60_000).toISOString();
 must(await db.from('examinations').insert({
   id: examId, course_id: course.id, title: `Logic E2E ${String(Date.now()).slice(-5)}`,
-  start_at: iso(60), end_at: iso(180), created_by: teacher.id,
+  start_at: iso(60), end_at: iso(180), created_by: teacher.id, require_fullscreen: false,
 }));
 
 async function login(page, id, pw = 'DevPass1234') {

@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { saveLogicQuestion } from "@/lib/actions/exams";
-import { codeLines, MAX_OPTIONS, parseLineList, type LogicType } from "@/lib/exam/logic";
+import { codeLines, ESSAY_DEFAULT_LENGTH, ESSAY_MAX_LENGTH, ESSAY_MIN_LENGTH, isProgrammingType, MAX_OPTIONS, parseLineList, type LogicType } from "@/lib/exam/logic";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
 import { NumberedCode } from "@/components/exam/logic-pane";
+import { ImageUploadButton } from "@/components/exam/image-upload";
 
 export type LogicQuestionValues = {
   id: string;
@@ -29,9 +30,14 @@ export type LogicQuestionValues = {
   correctOptions?: number[];
   multipleAnswers?: boolean;
   shuffleOptions?: boolean;
+  trueFalseAnswer?: boolean | null;
+  shortAnswers?: string[];
+  tolerance?: number | null;
+  essayMaxLength?: number;
+  essayGuide?: string;
 };
 
-/** Teacher form for the four code-logic question types. */
+/** Teacher form for every question type that is answered without running code. */
 export function LogicQuestionForm({
   examId,
   type,
@@ -62,6 +68,9 @@ export function LogicQuestionForm({
   });
   const [multiple, setMultiple] = useState(question?.multipleAnswers ?? false);
   const isChoice = type === "multiple_choice";
+  const isCode = isProgrammingType(type);
+  // One right answer (or a teacher's score): "partial" means nothing there.
+  const hasScoringMode = !["true_false", "short_answer", "essay"].includes(type);
   const languages = question?.language && !languageNames.includes(question.language)
     ? [question.language, ...languageNames]
     : languageNames;
@@ -80,15 +89,22 @@ export function LogicQuestionForm({
         <Field label={labels.questionTitle} htmlFor="title" error={err("title")}>
           <Input id="title" name="title" defaultValue={question?.title} maxLength={200} required invalid={!!err("title")} />
         </Field>
-        <Field label={labels.description} htmlFor="description" error={err("description")} hint={labels.descriptionHint}>
+        <Field
+          label={isCode ? labels.description : labels.questionText}
+          htmlFor="description"
+          error={err("description")}
+          hint={labels.descriptionHint}
+        >
           <Textarea
             id="description"
             name="description"
-            rows={4}
+            rows={isCode ? 4 : 6}
             defaultValue={question?.description ?? ""}
             invalid={!!err("description")}
+            data-testid="question-description"
           />
         </Field>
+        <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} />
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={labels.maxScore} htmlFor="maxScore" error={err("maxScore")}>
             <Input
@@ -101,6 +117,7 @@ export function LogicQuestionForm({
               invalid={!!err("maxScore")}
             />
           </Field>
+          {hasScoringMode ? (
           <div className="md:col-span-2">
             <Field label={labels.scoringMode} htmlFor="scoringMode" hint={LL.scoringHelp[type]}>
               <Select id="scoringMode" name="scoringMode" defaultValue={question?.scoringMode ?? "partial"}>
@@ -109,7 +126,13 @@ export function LogicQuestionForm({
               </Select>
             </Field>
           </div>
-          {isChoice ? null : (
+          ) : (
+            <div className="md:col-span-2">
+              <input type="hidden" name="scoringMode" value="partial" />
+              <p className="pt-7 text-xs text-slate-500">{LL.scoringHelp[type]}</p>
+            </div>
+          )}
+          {!isCode || isChoice ? null : (
           <Field label={LL.language} htmlFor="language" error={err("language")}>
             <Select id="language" name="language" defaultValue={question?.language ?? languages[0] ?? ""}>
               <option value="">{LL.languageNone}</option>
@@ -177,8 +200,18 @@ export function LogicQuestionForm({
                       }
                       aria-label={t(LL.option, { n: i + 1 })}
                       spellCheck={false}
-                      className="font-mono"
                       data-testid={`option-text-${i}`}
+                    />
+                    <ImageUploadButton
+                      examId={examId}
+                      labels={labels.image}
+                      compact
+                      disabled={locked}
+                      onInsert={(md) =>
+                        setOptions((list) =>
+                          list.map((x, j) => (j === i ? { ...x, text: x.text ? `${x.text}\n${md}` : md } : x)),
+                        )
+                      }
                     />
                     <button
                       type="button"
@@ -209,6 +242,74 @@ export function LogicQuestionForm({
                 </Button>
               ) : null}
             </div>
+          </div>
+        ) : type === "true_false" ? (
+          <fieldset className="space-y-2" data-testid="tf-editor">
+            <legend className="text-sm font-medium text-slate-700">{LL.trueFalseKey}</legend>
+            <p className="text-xs text-slate-500">{LL.trueFalseHint}</p>
+            <div className="flex gap-3">
+              {(["true", "false"] as const).map((v) => (
+                <label key={v} className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm">
+                  <input
+                    type="radio"
+                    name="trueFalseAnswer"
+                    value={v}
+                    defaultChecked={question?.trueFalseAnswer === (v === "true")}
+                    className="size-4"
+                    data-testid={`tf-key-${v}`}
+                  />
+                  {v === "true" ? LL.trueLabel : LL.falseLabel}
+                </label>
+              ))}
+            </div>
+            {err("trueFalseAnswer") ? <p className="text-xs text-red-700">{err("trueFalseAnswer")}</p> : null}
+          </fieldset>
+        ) : type === "short_answer" ? (
+          <div className="space-y-4" data-testid="short-editor">
+            <Field label={LL.shortAnswers} htmlFor="shortAnswers" error={err("shortAnswers")} hint={LL.shortAnswersHint}>
+              <Textarea
+                id="shortAnswers"
+                name="shortAnswers"
+                rows={4}
+                defaultValue={(question?.shortAnswers ?? []).join("\n")}
+                invalid={!!err("shortAnswers")}
+                data-testid="short-answers"
+              />
+            </Field>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Checkbox name="ignoreCase" label={LL.ignoreCase} defaultChecked={question?.ignoreCase ?? true} />
+              <Checkbox name="ignoreWhitespace" label={LL.ignoreAllSpaces} defaultChecked={question?.ignoreWhitespace ?? false} />
+            </div>
+            <Field label={LL.tolerance} htmlFor="tolerance" error={err("tolerance")} hint={LL.toleranceHint}>
+              <Input
+                id="tolerance"
+                name="tolerance"
+                inputMode="decimal"
+                defaultValue={question?.tolerance ?? ""}
+                className="w-40"
+                invalid={!!err("tolerance")}
+              />
+            </Field>
+          </div>
+        ) : type === "essay" ? (
+          <div className="space-y-4" data-testid="essay-editor">
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{LL.essayNote}</p>
+            <Field label={LL.essayMaxLength} htmlFor="essayMaxLength" error={err("essayMaxLength")}>
+              <Input
+                id="essayMaxLength"
+                name="essayMaxLength"
+                type="number"
+                min={ESSAY_MIN_LENGTH}
+                max={ESSAY_MAX_LENGTH}
+                step={100}
+                defaultValue={question?.essayMaxLength ?? ESSAY_DEFAULT_LENGTH}
+                className="w-40"
+                invalid={!!err("essayMaxLength")}
+              />
+            </Field>
+            <Field label={LL.essayGuide} htmlFor="essayGuide" error={err("essayGuide")} hint={LL.essayGuideHint}>
+              <Textarea id="essayGuide" name="essayGuide" rows={5} defaultValue={question?.essayGuide ?? ""} />
+            </Field>
           </div>
         ) : (
         <Field label={sourceLabel} htmlFor="source" error={err("source")} hint={sourceHint}>

@@ -12,6 +12,7 @@ import { judge0About } from "@/lib/judge0/client";
 import { Card } from "@/components/ui/card";
 import { RegradeExamButtons } from "./regrade-buttons";
 import { CorrectionHistory } from "../questions/correction-history";
+import { isManualType } from "@/lib/exam/logic";
 
 export const metadata = { title: "Grading results" };
 // "Regrade" runs on Judge0 inside the Server Action request.
@@ -41,24 +42,35 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
 
   const { data: exam } = await supabase
     .from("examinations")
-    .select("id, title, status, end_at, examination_questions (id, position, title, max_score)")
+    .select("id, title, status, end_at, examination_questions (id, position, title, max_score, question_type)")
     .eq("id", examId)
     .maybeSingle();
   if (!exam) notFound();
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
   const maxTotal = questions.reduce((s, q) => s + Number(q.max_score), 0);
+  const hasCode = questions.some((q) => q.question_type === "code");
+  const manualIds = new Set(questions.filter((q) => isManualType(q.question_type)).map((q) => q.id));
+  const G = dict.grading;
 
   const [{ data: sessions }, judge] = await Promise.all([
     supabase
       .from("examination_sessions")
       .select(
         `id, status, deadline_at, extra_seconds, submitted_at, student:profiles (full_name, student_id),
-         submissions (id, question_id, status, final_score, max_score, passed_count, total_count, is_final)`,
+         submissions (id, question_id, status, final_score, manual_score, max_score, passed_count, total_count, is_final)`,
       )
       .eq("examination_id", examId)
       .eq("submissions.is_final", true),
-    judgeStatus(),
+    hasCode ? judgeStatus() : Promise.resolve(null),
   ]);
+  const waitingByQ = new Map<string, number>();
+  for (const s of sessions ?? []) {
+    for (const x of s.submissions) {
+      if (x.is_final && manualIds.has(x.question_id) && x.manual_score === null) {
+        waitingByQ.set(x.question_id, (waitingByQ.get(x.question_id) ?? 0) + 1);
+      }
+    }
+  }
   const rows = [...(sessions ?? [])].sort((a, b) =>
     (a.student?.student_id ?? "").localeCompare(b.student?.student_id ?? ""),
   );
@@ -79,6 +91,7 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">{L.submissionsTitle}</h1>
+          {judge ? (
           <p className="mt-1 flex items-center gap-1.5 text-sm" data-testid="judge-status">
             <span className="text-slate-600">{L.judgeStatus}:</span>
             {judge.ok ? (
@@ -93,6 +106,26 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
               </span>
             )}
           </p>
+          ) : null}
+          {manualIds.size > 0 ? (
+            <ul className="mt-3 space-y-1 text-sm" data-testid="essay-links">
+              {questions
+                .filter((q) => manualIds.has(q.id))
+                .map((q) => {
+                  const n = waitingByQ.get(q.id) ?? 0;
+                  return (
+                    <li key={q.id}>
+                      <Link href={`/teacher/exams/${examId}/grade/${q.id}`} className="text-brand-700 hover:underline">
+                        {t(G.gradeQuestion, { n: q.position, title: q.title })}
+                      </Link>{" "}
+                      <span className={n > 0 ? "font-medium text-amber-700" : "text-emerald-700"}>
+                        ({n > 0 ? t(G.waitingCount, { n }) : G.allGraded})
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
+          ) : null}
         </div>
         <div className="flex flex-col items-end gap-2">
           <Link href={`/teacher/exams/${examId}/monitor`} className="text-sm text-brand-700 hover:underline" data-testid="monitor-link">
@@ -143,12 +176,15 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
                     {questions.map((q) => {
                       const sub = byQ.get(q.id);
                       if (!sub) return <td key={q.id} className="px-4 py-2 text-center text-slate-400">–</td>;
+                      const waiting = manualIds.has(q.id) && sub.manual_score === null;
                       return (
                         <td key={q.id} className="px-4 py-2 text-center">
                           <Link
                             href={`/teacher/exams/${examId}/submissions/${sub.id}`}
                             className={`inline-block rounded px-1.5 py-0.5 hover:underline ${
-                              sub.status === "error"
+                              waiting
+                                ? "bg-amber-50 text-amber-800"
+                                : sub.status === "error"
                                 ? "bg-red-50 text-red-800"
                                 : sub.status === "graded"
                                   ? "text-slate-900"
@@ -156,12 +192,16 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
                             }`}
                             data-testid="submission-cell"
                           >
-                            {sub.status === "graded" ? (
+                            {waiting ? (
+                              G.stateWaiting
+                            ) : sub.status === "graded" ? (
                               <>
                                 <span className="font-semibold tabular-nums">{Number(sub.final_score ?? 0)}</span>
-                                <span className="ml-1 text-xs text-slate-500">
-                                  ({sub.passed_count}/{sub.total_count})
-                                </span>
+                                {manualIds.has(q.id) ? null : (
+                                  <span className="ml-1 text-xs text-slate-500">
+                                    ({sub.passed_count}/{sub.total_count})
+                                  </span>
+                                )}
                               </>
                             ) : sub.status === "error" ? (
                               L.statusError.split(" (")[0]

@@ -4,7 +4,8 @@ import remarkGfm from "remark-gfm";
 /**
  * Renders teacher-written Markdown (question descriptions, instructions).
  * Raw HTML in the text is shown as text, never rendered, and unsafe link
- * protocols (javascript:...) are removed by react-markdown.
+ * protocols (javascript:...) are removed by react-markdown. Images are the
+ * question pictures served by /api/exam-image (or any https picture).
  */
 export function Markdown({ children, className = "" }: { children: string; className?: string }) {
   return (
@@ -18,10 +19,20 @@ export function Markdown({ children, className = "" }: { children: string; class
               {c}
             </a>
           ),
+          img: ({ src, alt }) =>
+            typeof src === "string" && src ? (
+              // eslint-disable-next-line @next/next/no-img-element -- private, per-user images
+              <img src={src} alt={alt ?? ""} loading="lazy" className="my-2 h-auto max-w-full rounded border border-slate-200" />
+            ) : null,
         }}
       >
         {children}
       </ReactMarkdown>
     </div>
   );
+}
+
+/** Code-looking text keeps a fixed-width font; prose does not. */
+export function looksLikeCode(text: string): boolean {
+  return text.includes("\n") || /[{}();=[\]<>]|^\s{2,}/.test(text);
 }
