@@ -33,6 +33,7 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+!.env.loadtest.example
 
 # vercel
 .vercel
@@ -47,3 +48,8 @@ supabase/.temp
 
 # Monaco Editor build, copied from node_modules by scripts/copy-monaco.mjs
 /public/monaco/
+
+# load test (scripts/load-test.ts)
+.env.loadtest
+loadtest-state.json
+loadtest-report.json

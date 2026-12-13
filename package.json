@@ -26,7 +26,8 @@
     "test:e2e:logic": "node tests/e2e/logic.mjs",
     "test:e2e:roster": "node tests/e2e/roster.mjs",
     "test:e2e:answer-key": "node tests/e2e/answer-key.mjs",
-    "test:e2e:time-extension": "node tests/e2e/time-extension.mjs"
+    "test:e2e:time-extension": "node tests/e2e/time-extension.mjs",
+    "loadtest": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.loadtest --import tsx scripts/load-test.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
