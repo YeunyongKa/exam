@@ -139,6 +139,8 @@ try {
   await page.waitForSelector('text=เวลาสิ้นสุดต้องหลังเวลาเริ่ม', { timeout: 10000 }).catch(() => {});
   check('exam form validates end after start', (await text(page)).includes('เวลาสิ้นสุดต้องหลังเวลาเริ่ม'));
   await page.fill('#endAt', '2030-01-10T12:00');
+  // Programming questions need a language (none is ticked by default).
+  await page.check('input[name=languages][value=python3]');
   await Promise.all([page.waitForURL(/\/teacher\/exams\/[0-9a-f-]{36}$/), page.click('main form button[type=submit]')]);
   examUrl = page.url();
   const examText = await text(page);
@@ -152,6 +154,8 @@ try {
 
   // question
   await Promise.all([page.waitForURL('**/questions/new'), page.click('a:has-text("เพิ่มโจทย์")')]);
+  // A new question starts as multiple choice; programming is one click away.
+  await page.goto(page.url() + '?type=code');
   await page.fill('#title', 'ผลบวก');
   await page.fill('#description', 'รับจำนวนเต็มสองจำนวน แล้วพิมพ์ผลบวก');
   await page.fill('#maxScore', '10');
@@ -175,7 +179,7 @@ try {
   await page.screenshot({ path: `${shots}/p2-question.png`, fullPage: true });
 
   // second question, then reorder
-  await page.goto(examUrl + '/questions/new');
+  await page.goto(examUrl + '/questions/new?type=code');
   await page.fill('#title', 'ผลคูณ');
   await Promise.all([page.waitForURL(/questions\/[0-9a-f-]{36}$/), page.click('form:has(#title) button[type=submit]')]);
   await page.locator('div.border-dashed form textarea[name=expectedOutput]').fill('6');

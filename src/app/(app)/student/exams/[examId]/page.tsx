@@ -170,12 +170,14 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
                 {exam.duration_minutes ? t(s.durationValue, { n: exam.duration_minutes }) : s.untilEnd}
               </dd>
             </div>
-            <div>
-              <dt className="text-slate-500">{s.languages}</dt>
-              <dd className="font-medium">
-                {exam.examination_languages.map((l) => l.language?.name).filter(Boolean).join(", ") || "–"}
-              </dd>
-            </div>
+            {exam.examination_languages.length > 0 ? (
+              <div>
+                <dt className="text-slate-500">{s.languages}</dt>
+                <dd className="font-medium">
+                  {exam.examination_languages.map((l) => l.language?.name).filter(Boolean).join(", ")}
+                </dd>
+              </div>
+            ) : null}
           </dl>
           {exam.require_fullscreen || !exam.allow_copy_paste || exam.require_seb ? (
             <div className="border-t border-slate-200 p-5 text-sm">

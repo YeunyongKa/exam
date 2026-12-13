@@ -18,7 +18,7 @@ import {
   testCaseSchema,
   type ExamStatusAction,
 } from "@/lib/validation/exams";
-import { buildLogicQuestion, parseLineList } from "@/lib/exam/logic";
+import { buildLogicQuestion, parseLineList, shortAnswerList } from "@/lib/exam/logic";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -226,8 +226,9 @@ export async function saveQuestion(_prev: FormState, formData: FormData): Promis
 }
 
 /**
- * Saves a code-logic question (Parsons, fill-in, predict output, find the
- * bug). The teacher's code is split into what students see (content) and
+ * Saves a question answered without running code (multiple choice,
+ * true/false, short answer, essay, Parsons, fill-in, predict output, find the
+ * bug). The teacher's input is split into what students see (content) and
  * the answer key, which is stored where only teachers can read it.
  */
 export async function saveLogicQuestion(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -256,6 +257,11 @@ export async function saveLogicQuestion(_prev: FormState, formData: FormData): P
     correctOptions: v.correctOptions,
     multipleAnswers: v.multipleAnswers,
     shuffleOptions: v.shuffleOptions,
+    trueFalseAnswer: v.trueFalseAnswer,
+    shortAnswers: shortAnswerList(v.shortAnswers),
+    tolerance: v.tolerance,
+    essayMaxLength: v.essayMaxLength,
+    essayGuide: v.essayGuide,
   });
   if (!built.ok) return { fields: { [built.field]: built.error } };
 

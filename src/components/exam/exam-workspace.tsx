@@ -1497,6 +1497,7 @@ function LogicSection({
   fontControls: React.ReactNode;
   seed: string;
 }) {
+  const manual = content.type === "essay";
   return (
     <section
       className="flex min-h-[420px] min-w-0 flex-1 flex-col"
@@ -1509,7 +1510,7 @@ function LogicSection({
         ) : null}
         {fontControls}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {mode === "preview" ? (
+          {mode === "preview" && !manual ? (
             <button
               type="button"
               onClick={onCheck}
@@ -1526,7 +1527,7 @@ function LogicSection({
       </div>
       {mode === "exam" ? (
         <p className="border-b border-blue-200 bg-blue-50 px-3 py-1 text-xs text-blue-900">
-          {LL.autoSaveNote} {LL.scoreAfterNote}
+          {manual ? LL.essaySaveNote : `${LL.autoSaveNote} ${LL.scoreAfterNote}`}
         </p>
       ) : null}
       {preview && preview !== "busy" ? (
@@ -1546,7 +1547,9 @@ function LogicSection({
             ? LL.notAnswered
             : submission.scoresVisible && submission.score !== null
               ? t(LL.result, { score: submission.score, max: submission.maxScore })
-              : LL.resultHidden}
+              : submission.scoresVisible && manual
+                ? LL.waitingForTeacher
+                : LL.resultHidden}
         </p>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">

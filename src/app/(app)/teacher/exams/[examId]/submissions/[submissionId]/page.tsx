@@ -13,7 +13,8 @@ import { VerdictBadge } from "@/components/exam/judge-panel";
 import { submissionStatusLabel } from "@/lib/exam/judge-types";
 import { RegradeOneButton } from "../regrade-buttons";
 import { LogicReview } from "@/components/exam/logic-review";
-import { isLogicType } from "@/lib/exam/logic";
+import { isLogicType, isManualType } from "@/lib/exam/logic";
+import { ManualGradeForm } from "@/components/exam/manual-grade-form";
 
 export const metadata = { title: "Submission" };
 export const maxDuration = 60;
@@ -46,7 +47,7 @@ export default async function SubmissionPage({
     .from("submissions")
     .select(
       `id, session_id, question_id, language_key, source_code, answer, logic_feedback, status, submitted_at, graded_at,
-       max_score, auto_score, manual_score, final_score, passed_count, total_count,
+       max_score, auto_score, manual_score, final_score, passed_count, total_count, review_status, review_note,
        question:examination_questions (position, title, question_type, content, full_credit),
        session:examination_sessions (examination_id, student:profiles (full_name, student_id)),
        language:programming_languages (name),
@@ -73,6 +74,8 @@ export default async function SubmissionPage({
     (a, b) => (a.test_case?.position ?? 0) - (b.test_case?.position ?? 0),
   );
   const student = sub.session?.student;
+  const manual = isManualType(logicType);
+  const G = dict.grading;
 
   return (
     <div className="space-y-6">
@@ -105,7 +108,7 @@ export default async function SubmissionPage({
             {count && count > 1 ? <span className="text-slate-500">· {t(L.olderSubmissions, { n: count })}</span> : null}
           </p>
         </div>
-        <RegradeOneButton submissionId={sub.id} L={L} errors={dict.errors} />
+        {manual ? null : <RegradeOneButton submissionId={sub.id} L={L} errors={dict.errors} />}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -114,17 +117,36 @@ export default async function SubmissionPage({
           <p className="text-xl font-semibold tabular-nums" data-testid="auto-score">
             {sub.auto_score ?? "–"} <span className="text-sm font-normal text-slate-500">/ {Number(sub.max_score)}</span>
           </p>
-          <p className="text-xs text-slate-500">{t(L.passedOf, { passed: sub.passed_count, total: sub.total_count })}</p>
+          <p className="text-xs text-slate-500">
+            {manual ? G.noAutoScore : t(L.passedOf, { passed: sub.passed_count, total: sub.total_count })}
+          </p>
         </Card>
         <Card className="p-4">
           <p className="text-xs text-slate-500">{L.manualScore}</p>
-          <p className="text-xl font-semibold tabular-nums">{sub.manual_score ?? "–"}</p>
+          <p className="text-xl font-semibold tabular-nums" data-testid="manual-score-value">{sub.manual_score ?? "–"}</p>
+          {manual && sub.manual_score === null ? <p className="text-xs font-medium text-amber-700">{G.stateWaiting}</p> : null}
         </Card>
         <Card className="p-4">
           <p className="text-xs text-slate-500">{L.finalScore}</p>
           <p className="text-xl font-semibold tabular-nums">{sub.final_score ?? "–"}</p>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader title={manual ? G.gradeTitle : G.overrideTitle} />
+        <div className="space-y-2 p-5">
+          {manual ? null : <p className="text-sm text-slate-600">{G.overrideHint}</p>}
+          <ManualGradeForm
+            examId={examId}
+            submissionId={sub.id}
+            maxScore={Number(sub.max_score)}
+            score={sub.manual_score === null ? null : Number(sub.manual_score)}
+            note={sub.review_note}
+            L={G.form}
+            errors={dict.errors}
+          />
+        </div>
+      </Card>
 
       {logicType ? (
         <Card>

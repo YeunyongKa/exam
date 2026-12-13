@@ -13,7 +13,16 @@ import { Alert } from "@/components/ui/alert";
 import { ActionButton } from "@/components/forms";
 import { QuestionForm, TestCaseForm } from "./question-forms";
 import { LogicQuestionForm } from "./logic-question-form";
-import { authoringFromStored, isLogicType, LOGIC_TYPES, parseContent, type QuestionType } from "@/lib/exam/logic";
+import {
+  authoringFromStored,
+  GENERAL_TYPES,
+  isLogicType,
+  isManualType,
+  isProgrammingType,
+  parseContent,
+  PROGRAMMING_TYPES,
+  type QuestionType,
+} from "@/lib/exam/logic";
 import { correctionDefaults } from "@/lib/exam/answer-key-correction";
 import { FullCreditForm, LogicKeyCorrectionForm, TestCaseCorrectionForm } from "./answer-key-correction";
 import { CorrectionHistory } from "./correction-history";
@@ -27,7 +36,7 @@ function preview(text: string, empty: string) {
 export async function QuestionPage({
   examId,
   questionId,
-  newType = "code",
+  newType = "multiple_choice",
 }: {
   examId: string;
   questionId?: string;
@@ -41,7 +50,9 @@ export async function QuestionPage({
   const [{ data: exam }, { data: question }, { data: locked }, { data: answerKey }, { data: allLanguages }] = await Promise.all([
     supabase
       .from("examinations")
-      .select("id, title, examination_languages (language_key, language:programming_languages (key, name, default_template, sort_order))")
+      .select(
+        "id, title, examination_questions (question_type), examination_languages (language_key, language:programming_languages (key, name, default_template, sort_order))",
+      )
       .eq("id", examId)
       .maybeSingle(),
     questionId
@@ -70,6 +81,27 @@ export async function QuestionPage({
   const type: QuestionType = question ? question.question_type : newType;
   const logicType = isLogicType(type) ? type : null;
   const stored = logicType && question ? authoringFromStored(logicType, question.content, answerKey?.answer_key) : null;
+  // Code-reading types stay folded away until the exam uses one.
+  const showProgramming =
+    isProgrammingType(type) ||
+    exam.examination_languages.length > 0 ||
+    exam.examination_questions.some((q) => isProgrammingType(q.question_type));
+  const typeLink = (qt: QuestionType) => (
+    <Link
+      key={qt}
+      href={`/teacher/exams/${examId}/questions/new?type=${qt}`}
+      role="tab"
+      aria-selected={qt === type}
+      className={`rounded-md border px-3 py-1.5 text-sm ${
+        qt === type
+          ? "border-brand-700 bg-brand-700 text-white"
+          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+      }`}
+      data-testid={`type-${qt}`}
+    >
+      {dict.logic.types[qt]}
+    </Link>
+  );
 
   return (
     <div className="space-y-6">
@@ -78,6 +110,7 @@ export async function QuestionPage({
         {exam.title}
       </Link>
       {isLocked ? <Alert>{dict.exams.locked}</Alert> : null}
+      {type === "code" && languages.length === 0 ? <Alert>{dict.exams.noLanguagesForCode}</Alert> : null}
 
       <Card>
         <CardHeader
@@ -102,27 +135,23 @@ export async function QuestionPage({
               {dict.logic.typeLabel}: <span className="font-medium text-slate-900">{dict.logic.types[type]}</span>
             </p>
           ) : (
-            <div>
-              <p className="mb-2 text-sm font-medium text-slate-700">{dict.logic.typeLabel}</p>
-              <div className="flex flex-wrap gap-2" role="tablist">
-                {(["code", ...LOGIC_TYPES] as QuestionType[]).map((qt) => (
-                  <Link
-                    key={qt}
-                    href={`/teacher/exams/${examId}/questions/new${qt === "code" ? "" : `?type=${qt}`}`}
-                    role="tab"
-                    aria-selected={qt === type}
-                    className={`rounded-md border px-3 py-1.5 text-sm ${
-                      qt === type
-                        ? "border-brand-700 bg-brand-700 text-white"
-                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                    data-testid={`type-${qt}`}
-                  >
-                    {dict.logic.types[qt]}
-                  </Link>
-                ))}
+            <div className="space-y-3">
+              <p className="text-sm font-medium text-slate-700">{dict.logic.typeLabel}</p>
+              <div>
+                <p className="mb-1.5 text-xs text-slate-500">{dict.logic.generalGroup}</p>
+                <div className="flex flex-wrap gap-2" role="tablist">
+                  {GENERAL_TYPES.map(typeLink)}
+                </div>
               </div>
-              <p className="mt-2 text-xs text-slate-500">{dict.logic.typeHint}</p>
+              <details open={showProgramming} className="group">
+                <summary className="cursor-pointer text-xs text-slate-500 hover:text-slate-700" data-testid="programming-types">
+                  {dict.logic.programmingGroup}
+                </summary>
+                <div className="mt-1.5 flex flex-wrap gap-2" role="tablist">
+                  {PROGRAMMING_TYPES.map(typeLink)}
+                </div>
+              </details>
+              <p className="text-xs text-slate-500">{dict.logic.typeHint}</p>
             </div>
           )}
           {logicType ? (
@@ -184,7 +213,14 @@ export async function QuestionPage({
           />
           <div className="space-y-6 p-5">
             <p className="text-sm text-slate-600">{dict.corrections.intro}</p>
-            {logicType ? (
+            {logicType && isManualType(logicType) ? (
+              <p className="text-sm text-slate-600">
+                {dict.grading.essayCorrectionHint}{" "}
+                <Link href={`/teacher/exams/${examId}/grade/${question.id}`} className="text-brand-700 hover:underline">
+                  {dict.grading.gradeLink} →
+                </Link>
+              </p>
+            ) : logicType ? (
               <LogicKeyCorrectionForm
                 examId={examId}
                 questionId={question.id}

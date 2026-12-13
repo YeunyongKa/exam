@@ -13,6 +13,8 @@ export type CourseScores = {
   students: ExportStudent[];
   /** Final submissions of the chosen exams that are still waiting for Judge0. */
   ungraded: number;
+  /** Essay answers of the chosen exams that the teacher has not scored yet (count as 0). */
+  waitingForTeacher: number;
 };
 
 /**
@@ -70,9 +72,12 @@ export async function loadCourseScores(
 
   const byStudent = new Map<string, Record<string, number>>();
   let ungraded = 0;
+  let waitingForTeacher = 0;
   for (const s of sessionsResult.data ?? []) {
     const finals = s.submissions.filter((x) => x.is_final);
     ungraded += finals.filter((x) => x.status === "pending" || x.status === "grading").length;
+    // Only essays end up graded without any score (no automatic score).
+    waitingForTeacher += finals.filter((x) => x.status === "graded" && x.final_score === null).length;
     const score = finals.reduce((sum, x) => sum + Number(x.final_score ?? 0), 0);
     const m = byStudent.get(s.student_id) ?? {};
     m[s.examination_id] = round2(score);
@@ -88,5 +93,5 @@ export async function loadCourseScores(
       scores: byStudent.get(e.student.id) ?? {},
     });
   }
-  return { course, allExams, exams, students, ungraded };
+  return { course, allExams, exams, students, ungraded, waitingForTeacher };
 }

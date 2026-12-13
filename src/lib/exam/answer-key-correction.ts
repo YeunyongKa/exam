@@ -4,7 +4,14 @@
  * lines) cannot change; only the key does. The database checks the same rules
  * again (private.answer_key_problem) and then grades every stored answer.
  */
-import { BLANK_ALTERNATIVE, codeLines, parsonsKey, type LogicType } from "./logic";
+import {
+  BLANK_ALTERNATIVE,
+  buildShortAnswer,
+  codeLines,
+  parsonsKey,
+  shortAnswerList,
+  type LogicType,
+} from "./logic";
 
 export const MAX_CORRECTED_OUTPUTS = 5;
 
@@ -21,6 +28,12 @@ export type CorrectionInput = {
   source?: string;
   ignoreCase?: boolean;
   ignoreWhitespace?: boolean;
+  /** true_false: the right answer */
+  trueFalse?: boolean | null;
+  /** short_answer: accepted answers, one per line */
+  answers?: string;
+  /** short_answer: how far off a number may be (null = must match) */
+  tolerance?: number | null;
 };
 
 export type CorrectionResult =
@@ -119,6 +132,33 @@ export function correctedAnswerKey(
       return { ok: true, key: { ...old, lines } };
     }
 
+    case "true_false": {
+      if (typeof input.trueFalse !== "boolean") return fail("trueFalse", "true_false_pick");
+      return { ok: true, key: { ...old, correct: input.trueFalse } };
+    }
+
+    case "short_answer": {
+      const built = buildShortAnswer({
+        type: "short_answer",
+        language: "",
+        source: "",
+        parsonsIndent: false,
+        ignoreCase: Boolean(input.ignoreCase),
+        ignoreWhitespace: Boolean(input.ignoreWhitespace),
+        expectedOutputs: [],
+        bugLines: [],
+        revealBugCount: false,
+        shortAnswers: shortAnswerList(input.answers ?? ""),
+        tolerance: input.tolerance ?? null,
+      });
+      if (!built.ok) return fail(built.field === "shortAnswers" ? "answers" : built.field, built.error);
+      return { ok: true, key: { ...old, ...built.answerKey } };
+    }
+
+    case "essay":
+      // The teacher grades essays; there is no key to correct.
+      return fail("type", "invalid_value");
+
     case "parsons": {
       const source = normalizeNewlines(input.source ?? "");
       const indent = c.indent === true;
@@ -156,5 +196,16 @@ export function correctionDefaults(type: LogicType, content: unknown, key: unkno
       return { lines: Array.isArray(k.lines) ? k.lines.filter((n): n is number => typeof n === "number") : [] };
     case "parsons":
       return { source: typeof k.source === "string" ? k.source : "" };
+    case "true_false":
+      return { trueFalse: typeof k.correct === "boolean" ? k.correct : null };
+    case "short_answer":
+      return {
+        answers: strings(k.answers).join("\n"),
+        tolerance: typeof k.tolerance === "number" ? k.tolerance : null,
+        ignoreCase: k.ignore_case !== false,
+        ignoreWhitespace: k.ignore_whitespace === true,
+      };
+    case "essay":
+      return {};
   }
 }

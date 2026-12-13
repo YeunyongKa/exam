@@ -50,7 +50,8 @@ export function ExamForm({
 }) {
   const { state, onSubmit, pending } = useFormAction(exam ? updateExam : createExam);
   const err = (k: string) => fieldError(state, errors, k);
-  const chosen = new Set(exam?.languages ?? languages.slice(0, 1).map((l) => l.key));
+  // Only programming questions need languages; other subjects choose none.
+  const chosen = new Set(exam?.languages ?? []);
 
   return (
     <form onSubmit={onSubmit} className="space-y-6" noValidate>
@@ -81,7 +82,8 @@ export function ExamForm({
           </Field>
         </div>
         <div className="md:col-span-2">
-          <p className="mb-1 text-sm font-medium text-slate-700">{labels.languages}</p>
+          <p className="text-sm font-medium text-slate-700">{labels.languages}</p>
+          <p className="mb-1 text-xs text-slate-500">{labels.languagesHint}</p>
           <div className="flex flex-wrap gap-4">
             {languages.map((l) => (
               <label key={l.key} className="inline-flex items-center gap-2 text-sm">

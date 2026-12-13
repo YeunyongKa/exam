@@ -1,6 +1,7 @@
 import { coerceAnswer, parseContent, type LogicType } from "@/lib/exam/logic";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { NumberedCode } from "./logic-pane";
+import { OptionText } from "./option-text";
 
 function items(feedback: unknown): boolean[] {
   const f = feedback && typeof feedback === "object" ? (feedback as Record<string, unknown>) : {};
@@ -10,7 +11,7 @@ function items(feedback: unknown): boolean[] {
 const ok = "bg-emerald-100 text-emerald-900";
 const bad = "bg-red-100 text-red-900";
 
-/** Teacher view of one code-logic answer next to the answer key. */
+/** Teacher view of one answer next to the answer key. */
 export function LogicReview({
   type,
   content: rawContent,
@@ -48,7 +49,7 @@ export function LogicReview({
                   <span className="w-12 shrink-0 font-medium">
                     {picked ? "●" : "○"} {String.fromCharCode(65 + i)}.
                   </span>
-                  <span className="min-w-0 flex-1 font-mono text-xs whitespace-pre-wrap">{o.text}</span>
+                  <OptionText text={o.text} className="text-xs" />
                   {right ? <span className="shrink-0 text-xs font-medium text-emerald-700">✓ {L.answerKey}</span> : null}
                 </li>
               );
@@ -56,6 +57,58 @@ export function LogicReview({
           </ul>
           {typeof f.wrong_options === "number" && f.wrong_options > 0 ? (
             <p className="text-sm text-slate-700">{t(L.wrongOptions, { n: f.wrong_options })}</p>
+          ) : null}
+        </div>
+      );
+    }
+    case "true_false": {
+      const a = answer as { value: boolean | null };
+      const right = typeof key.correct === "boolean" ? key.correct : null;
+      const show = (v: boolean | null) => (v === null ? "∅" : v ? L.trueLabel : L.falseLabel);
+      return (
+        <p className="text-sm">
+          {L.studentAnswer}:{" "}
+          <span className={`rounded px-1.5 py-0.5 font-medium ${a.value !== null && a.value === right ? ok : bad}`} data-testid="tf-review">
+            {show(a.value)}
+          </span>{" "}
+          · {L.answerKey}: <span className="font-medium">{show(right)}</span>
+        </p>
+      );
+    }
+    case "short_answer": {
+      const a = answer as { text: string };
+      const accepted = Array.isArray(key.answers) ? (key.answers as unknown[]).filter((x) => typeof x === "string") : [];
+      return (
+        <div className="space-y-2 text-sm">
+          <p>
+            {L.studentAnswer}:{" "}
+            <span className={`rounded px-1.5 py-0.5 font-medium ${marks[0] ? ok : bad}`} data-testid="short-review">
+              {a.text || "∅"}
+            </span>
+          </p>
+          <p className="text-slate-600">
+            {L.acceptedAnswers}: {accepted.join("  |  ")}
+            {typeof key.tolerance === "number" ? ` (± ${key.tolerance})` : ""}
+          </p>
+        </div>
+      );
+    }
+    case "essay": {
+      const a = answer as { text: string };
+      const guide = typeof key.guide === "string" ? key.guide : "";
+      return (
+        <div className="space-y-3">
+          <div
+            className="max-h-[32rem] overflow-auto rounded border border-slate-200 bg-white p-3 text-sm leading-relaxed whitespace-pre-wrap"
+            data-testid="essay-review"
+          >
+            {a.text || <span className="text-slate-400 italic">{L.notAnswered}</span>}
+          </div>
+          {guide ? (
+            <details className="rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+              <summary className="cursor-pointer font-medium">{L.essayGuide}</summary>
+              <p className="mt-2 whitespace-pre-wrap text-slate-700">{guide}</p>
+            </details>
           ) : null}
         </div>
       );

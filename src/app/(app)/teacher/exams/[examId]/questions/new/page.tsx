@@ -7,5 +7,6 @@ export default async function NewQuestionPage({
 }: PageProps<"/teacher/exams/[examId]/questions/new">) {
   const { examId } = await params;
   const { type } = await searchParams;
-  return <QuestionPage examId={examId} newType={isLogicType(type) ? type : "code"} />;
+  const newType = type === "code" ? "code" : isLogicType(type) ? type : "multiple_choice";
+  return <QuestionPage examId={examId} newType={newType} />;
 }
