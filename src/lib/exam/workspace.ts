@@ -27,9 +27,17 @@ export function remainingMs(closesAtIso: string, browserNow: number, clockOffset
   return Math.max(0, closes - (browserNow + clockOffsetMs));
 }
 
-/** The session closes at the earlier of its own deadline and the examination end. */
-export function sessionClosesAt(deadlineIso: string, examEndIso: string): string {
-  return new Date(deadlineIso).getTime() <= new Date(examEndIso).getTime() ? deadlineIso : examEndIso;
+/**
+ * The session closes at the earlier of its own deadline and the examination
+ * end plus the extra time a teacher gave this one student (same rule as
+ * private.session_closes_at in the database).
+ */
+export function sessionClosesAt(deadlineIso: string, examEndIso: string, extraSeconds = 0): string {
+  const extraMs = Math.max(0, extraSeconds || 0) * 1000;
+  const deadline = new Date(deadlineIso).getTime();
+  const end = new Date(examEndIso).getTime() + extraMs;
+  if (deadline <= end) return deadlineIso;
+  return extraMs === 0 ? examEndIso : new Date(end).toISOString();
 }
 
 /** "1:05:09" or "05:09". Rounds up, so "00:00" means really over. */
@@ -99,14 +107,14 @@ export function formatMemoryLimit(kb: number): string {
 
 /** Whether a session can still be worked on (server clock by default). */
 export function sessionIsRunning(
-  session: { status: string; deadline_at: string },
+  session: { status: string; deadline_at: string; extra_seconds?: number | null },
   exam: { status: string; end_at: string },
   now: number = Date.now(),
 ): boolean {
   return (
     session.status === "in_progress" &&
     exam.status === "published" &&
-    new Date(sessionClosesAt(session.deadline_at, exam.end_at)).getTime() > now
+    new Date(sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds ?? 0)).getTime() > now
   );
 }
 
