@@ -68,10 +68,10 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
             key={k}
             href={tabHref(k)}
             aria-current={tab === k ? "page" : undefined}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm ${
+            className={`-mb-px rounded-t-md border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
               tab === k
-                ? "border-brand-700 font-medium text-brand-800"
-                : "border-transparent text-slate-600 hover:text-slate-900"
+                ? "border-brand-800 bg-brand-700 text-white"
+                : "border-transparent bg-brand-50 text-brand-800 hover:bg-brand-100"
             }`}
           >
             {dict.courses.tabs[k]}

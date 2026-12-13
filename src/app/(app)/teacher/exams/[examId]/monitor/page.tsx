@@ -101,7 +101,7 @@ export default async function MonitorPage({
     exam.status === "published" && now >= new Date(exam.start_at).getTime() && now < new Date(exam.end_at).getTime();
 
   const over = (n: number, max: number, applies: boolean) =>
-    applies && n > max ? "font-semibold text-red-700" : n > 0 ? "text-amber-800" : "text-slate-500";
+    applies && n > max ? "rounded bg-red-600 px-1.5 font-semibold text-white" : n > 0 ? "font-medium text-red-700" : "text-slate-500";
 
   return (
     <div className="space-y-6">
@@ -184,10 +184,10 @@ export default async function MonitorPage({
                   <td className={`px-4 py-2 text-center tabular-nums ${over(counts.fullscreenExits, exam.max_fullscreen_exits, exam.require_fullscreen)}`} data-testid="cell-fullscreen">
                     {counts.fullscreenExits}
                   </td>
-                  <td className={`px-4 py-2 text-center tabular-nums ${counts.clipboard > 0 && !exam.allow_copy_paste ? "text-amber-800" : "text-slate-500"}`}>
+                  <td className={`px-4 py-2 text-center tabular-nums ${counts.clipboard > 0 && !exam.allow_copy_paste ? "font-medium text-red-700" : "text-slate-500"}`}>
                     {counts.clipboard}
                   </td>
-                  <td className={`px-4 py-2 text-center tabular-nums ${counts.contextMenu > 0 && !exam.allow_right_click ? "text-amber-800" : "text-slate-500"}`}>
+                  <td className={`px-4 py-2 text-center tabular-nums ${counts.contextMenu > 0 && !exam.allow_right_click ? "font-medium text-red-700" : "text-slate-500"}`}>
                     {counts.contextMenu}
                   </td>
                   <td className="px-4 py-2 text-right font-mono text-xs tabular-nums">{formatAway(Number(a?.away_ms ?? 0))}</td>

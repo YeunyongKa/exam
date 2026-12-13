@@ -108,7 +108,7 @@ export function ActionButton({
     <div className={`inline-flex flex-col items-start gap-1 ${className}`}>
       {asking && confirm ? (
         <span className="inline-flex items-center gap-1">
-          <span className="text-xs text-slate-700">{confirm.prompt}</span>
+          <span className="text-xs font-semibold text-red-700">{confirm.prompt}</span>
           <Button variant="danger" className={pad || "!px-2.5 !py-1 !text-xs"} onClick={submit} disabled={pending}>
             {confirm.yes}
           </Button>
@@ -130,7 +130,7 @@ export function ActionButton({
         </Button>
       )}
       {state.error ? (
-        <span role="alert" className="max-w-md text-xs text-red-700">
+        <span role="alert" className="max-w-md rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-300">
           {errors[state.error] ?? errors.server}
           {state.details?.length ? ` ${state.details.map((d) => details?.[d] ?? d).join(", ")}` : ""}
         </span>
