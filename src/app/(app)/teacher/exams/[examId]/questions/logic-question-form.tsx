@@ -8,6 +8,7 @@ import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Checkbox, FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
+import type { FormState } from "@/lib/actions/helpers";
 import { NumberedCode } from "@/components/exam/logic-pane";
 import { ImageUploadButton } from "@/components/exam/image-upload";
 
@@ -47,8 +48,12 @@ export function LogicQuestionForm({
   labels,
   logicLabels: LL,
   errors,
+  action = saveLogicQuestion,
+  hidden = {},
+  defaultMaxScore = 10,
 }: {
-  examId: string;
+  /** The examination; without one (question bank) pictures cannot be uploaded. */
+  examId: string | null;
   type: LogicType;
   question?: LogicQuestionValues;
   languageNames: string[];
@@ -56,8 +61,13 @@ export function LogicQuestionForm({
   labels: Dictionary["questions"];
   logicLabels: Dictionary["logic"];
   errors: Messages;
+  /** Where the form is saved (default: the examination question). */
+  action?: (prev: FormState, formData: FormData) => Promise<FormState>;
+  /** Extra hidden fields for `action`. */
+  hidden?: Record<string, string>;
+  defaultMaxScore?: number;
 }) {
-  const { state, onSubmit, pending } = useFormAction(saveLogicQuestion);
+  const { state, onSubmit, pending } = useFormAction(action);
   const err = (k: string) => fieldError(state, errors, k);
   const [source, setSource] = useState(question?.source ?? "");
   const [bugText, setBugText] = useState((question?.bugLines ?? []).join(", "));
@@ -81,7 +91,10 @@ export function LogicQuestionForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <input type="hidden" name="examId" value={examId} />
+      {examId ? <input type="hidden" name="examId" value={examId} /> : null}
+      {Object.entries(hidden).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       <input type="hidden" name="questionType" value={type} />
       {question ? <input type="hidden" name="questionId" value={question.id} /> : null}
       <FormAlerts state={state} errors={errors} success={labels.saved} />
@@ -93,7 +106,7 @@ export function LogicQuestionForm({
           label={isCode ? labels.description : labels.questionText}
           htmlFor="description"
           error={err("description")}
-          hint={labels.descriptionHint}
+          hint={examId ? labels.descriptionHint : labels.descriptionHintNoImage}
         >
           <Textarea
             id="description"
@@ -104,7 +117,7 @@ export function LogicQuestionForm({
             data-testid="question-description"
           />
         </Field>
-        <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} />
+        {examId ? <ImageUploadButton examId={examId} labels={labels.image} targetId="description" disabled={locked} /> : null}
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={labels.maxScore} htmlFor="maxScore" error={err("maxScore")}>
             <Input
@@ -113,7 +126,7 @@ export function LogicQuestionForm({
               type="number"
               step="0.01"
               min={0}
-              defaultValue={question?.maxScore ?? 10}
+              defaultValue={question?.maxScore ?? defaultMaxScore}
               invalid={!!err("maxScore")}
             />
           </Field>
@@ -202,6 +215,7 @@ export function LogicQuestionForm({
                       spellCheck={false}
                       data-testid={`option-text-${i}`}
                     />
+                    {examId ? (
                     <ImageUploadButton
                       examId={examId}
                       labels={labels.image}
@@ -213,6 +227,7 @@ export function LogicQuestionForm({
                         )
                       }
                     />
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => setOptions((list) => list.filter((_, j) => j !== i))}

@@ -213,14 +213,14 @@ isOneToOne: false
                   ]
                 },"examination_questions": {
                   Row: {
-                    "comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"description": string,"examination_id": string,"full_credit": boolean,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
+                    "bank_item_id": string | null,"comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"description": string,"examination_id": string,"full_credit": boolean,"id": string,"max_score": number,"memory_limit_kb": number,"position": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"starter_code": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id": string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
+                    "bank_item_id"?: string | null,"comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id": string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position": number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id"?: string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
+                    "bank_item_id"?: string | null,"comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"description"?: string,"examination_id"?: string,"full_credit"?: boolean,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"position"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"starter_code"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -400,6 +400,58 @@ isOneToOne: false
       columns: ["question_id"]
 isOneToOne: true
       referencedRelation: "examination_questions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"question_bank_categories": {
+                  Row: {
+                    "course_id": string | null,"created_at": string,"id": string,"name": string,"owner_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name": string,"owner_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "question_bank_categories_course_id_fkey"
+      columns: ["course_id"]
+isOneToOne: false
+      referencedRelation: "courses"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "question_bank_categories_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"question_bank_items": {
+                  Row: {
+                    "answer_key": Json | null,"category_id": string,"comparison_mode": Database["public"]['Enums']["output_comparison"],"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"description": string,"id": string,"max_score": number,"memory_limit_kb": number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode": Database["public"]['Enums']["scoring_mode"],"source": string,"starter_code": NonNullable<Json>,"tags": (string)[],"test_cases": NonNullable<Json>,"time_limit_ms": number,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answer_key"?: Json | null,"category_id": string,"comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"description"?: string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"question_type": Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"source"?: string,"starter_code"?: NonNullable<Json>,"tags"?: (string)[],"test_cases"?: NonNullable<Json>,"time_limit_ms"?: number,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "answer_key"?: Json | null,"category_id"?: string,"comparison_mode"?: Database["public"]['Enums']["output_comparison"],"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"description"?: string,"id"?: string,"max_score"?: number,"memory_limit_kb"?: number,"question_type"?: Database["public"]['Enums']["question_type"],"scoring_mode"?: Database["public"]['Enums']["scoring_mode"],"source"?: string,"starter_code"?: NonNullable<Json>,"tags"?: (string)[],"test_cases"?: NonNullable<Json>,"time_limit_ms"?: number,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "question_bank_items_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "question_bank_categories"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "question_bank_items_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -589,18 +641,24 @@ isOneToOne: false
 "claim_reopened_time":
 { Args: { "p_session_id": string }; Returns: boolean
                            },
+"copy_bank_items_to_exam":
+{ Args: { "p_examination_id": string,"p_item_ids": (string)[] }; Returns: number
+                           },
 "correct_answer_key":
 { Args: { "p_answer_key": Json,"p_question_id": string,"p_reason"?: string }; Returns: Json
                            },
 "correct_test_case":
 { Args: { "p_delete"?: boolean,"p_expected_output": string,"p_reason"?: string,"p_test_case_id": string,"p_weight": number }; Returns: Json
                            },
+"draw_bank_items_to_exam":
+{ Args: { "p_category_ids": (string)[],"p_count": number,"p_examination_id": string,"p_tag"?: string,"p_types"?: (Database["public"]['Enums']["question_type"])[] }; Returns: number
+                           },
 "duplicate_examination":
 { Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
                            },
 "examination_activity_summary":
 { Args: { "p_examination_id": string }; Returns: {
-              "away_ms": number,"clipboard": number,"context_menu": number,"fullscreen_exits": number,"last_event_at": string | null,"leaves": number,"review_events": number,"session_id": string,"total": number,"warnings": number
+              "away_ms": number,"clipboard": number,"context_menu": number,"fullscreen_exits": number,"last_event_at": string,"leaves": number,"review_events": number,"session_id": string,"total": number,"warnings": number
             }[]
                            },
 "examination_can_run":
@@ -753,6 +811,9 @@ isOneToOne: false
 { Args: { "p_answer": Json,"p_question_id": string,"p_session_id": string }; Returns: {
               "revision": number,"saved_at": string
             }[]
+                           },
+"save_questions_to_bank":
+{ Args: { "p_category_id": string,"p_question_ids": (string)[] }; Returns: number
                            },
 "set_question_full_credit":
 { Args: { "p_full_credit": boolean,"p_question_id": string,"p_reason"?: string }; Returns: Json

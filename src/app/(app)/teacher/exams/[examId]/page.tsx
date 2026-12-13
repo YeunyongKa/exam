@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Eye, Lock, Pencil, Plus, Trash2, ShieldAlert } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardCheck, Eye, Library, Lock, Pencil, Plus, Trash2, ShieldAlert } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
@@ -19,9 +19,11 @@ import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { ExamForm } from "../exam-form";
 import { DuplicateExamForm } from "./duplicate-form";
 import { SebSettingsForm } from "./seb-settings-form";
+import { SaveToBankForm } from "@/app/(app)/teacher/bank/forms";
+import { loadBankCategories } from "@/app/(app)/teacher/bank/data";
 
 export default async function ExamPage({ params }: PageProps<"/teacher/exams/[examId]">) {
-  await requireRole("teacher", "admin");
+  const user = await requireRole("teacher", "admin");
   const { examId } = await params;
   if (!isUuid(examId)) notFound();
   const { dict, locale } = await getDictionary();
@@ -45,10 +47,11 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .eq("examination_id", examId)
     .maybeSingle();
 
-  const [{ data: languages }, { data: problems }, { data: locked }] = await Promise.all([
+  const [{ data: languages }, { data: problems }, { data: locked }, bank] = await Promise.all([
     supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
     supabase.rpc("examination_publish_problems", { p_examination_id: examId }),
     supabase.rpc("examination_is_locked", { p_examination_id: examId }),
+    loadBankCategories(supabase, user.id),
   ]);
 
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
@@ -140,10 +143,20 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
           title={dict.questions.title}
           action={
             isLocked ? null : (
-              <Link href={`/teacher/exams/${examId}/questions/new`} className={buttonClass("primary", "!py-1.5")}>
-                <Plus className="size-4" aria-hidden />
-                {dict.questions.add}
-              </Link>
+              <span className="flex flex-wrap gap-2">
+                <Link
+                  href={`/teacher/exams/${examId}/bank`}
+                  className={buttonClass("secondary", "!py-1.5")}
+                  data-testid="add-from-bank"
+                >
+                  <Library className="size-4" aria-hidden />
+                  {dict.bank.addFromBank}
+                </Link>
+                <Link href={`/teacher/exams/${examId}/questions/new`} className={buttonClass("primary", "!py-1.5")}>
+                  <Plus className="size-4" aria-hidden />
+                  {dict.questions.add}
+                </Link>
+              </span>
             )
           }
         />
@@ -280,6 +293,22 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
           )}
         </div>
       </Card>
+
+      {questions.length > 0 ? (
+        <Card>
+          <CardHeader title={dict.bank.saveToBank} />
+          <div className="p-5">
+            <SaveToBankForm
+              examId={examId}
+              questions={questions.map((q) => ({ id: q.id, title: q.title, position: q.position }))}
+              categories={bank.categories.map((c) => ({ id: c.id, name: c.name }))}
+              defaultNew={bank.categories.length === 0 ? `${exam.course.code} ${exam.title}`.slice(0, 300) : ""}
+              labels={dict.bank}
+              errors={dict.errors}
+            />
+          </div>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader title={dict.exams.duplicate} />

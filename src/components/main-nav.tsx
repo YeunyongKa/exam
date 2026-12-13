@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, LayoutDashboard, UserCog, Users } from "lucide-react";
+import { BookOpen, Library, LayoutDashboard, UserCog, Users } from "lucide-react";
 
-const ICONS = { dashboard: LayoutDashboard, courses: BookOpen, users: Users, account: UserCog } as const;
+const ICONS = { dashboard: LayoutDashboard, courses: BookOpen, bank: Library, users: Users, account: UserCog } as const;
 
 export type NavKey = keyof typeof ICONS;
 
@@ -17,6 +17,10 @@ const COLORS: Record<NavKey, { idle: string; active: string }> = {
   courses: {
     idle: "bg-violet-50 text-violet-800 ring-violet-200 hover:bg-violet-100",
     active: "bg-violet-600 text-white ring-violet-600 shadow-sm",
+  },
+  bank: {
+    idle: "bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100",
+    active: "bg-emerald-600 text-white ring-emerald-600 shadow-sm",
   },
   users: {
     idle: "bg-teal-50 text-teal-800 ring-teal-200 hover:bg-teal-100",
