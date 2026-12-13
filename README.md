@@ -344,6 +344,7 @@ Language ID: Python 3 ใช้ id `71` (Judge0 CE) ถ้า Judge0 ของ�
 | `npm run test:e2e:phase4` | browser test Phase 4: Run Code, input เอง, syntax error, TLE, Submit + คะแนน, hidden test case ไม่หลุดถึงเบราว์เซอร์, หน้าอาจารย์, ตรวจใหม่ (ต้องมี Judge0 ใน `JUDGE0_URL`; ตั้ง `E2E_JUDGE0_CONTAINER=<ชื่อ container>` เพื่อทดสอบกรณี Judge0 ล่มด้วย) |
 | `npm run test:e2e:logic` | browser test โจทย์วัด logic: อาจารย์สร้าง 4 ประเภทผ่านฟอร์ม, ตรวจทดลองใน preview, นักศึกษาตอบแล้ว database ตรวจ, หน้าเฉลยของอาจารย์ (ต้องใช้ Supabase local + seed) |
 | `npm run test:e2e:roster` | browser test นำเข้า CSV จาก reg, รหัสผ่าน รหัส@ชื่อ, บังคับเปลี่ยนรหัส, นำเข้าซ้ำ/ปรับชื่อ, อาจารย์รีเซ็ตรหัสผ่าน (ต้องใช้ Supabase local + seed) |
+| `npm run loadtest -- setup\|run\|cleanup\|all` | จำลองนักศึกษา 80 คนสอบพร้อมกันผ่านเว็บจริง แล้วตรวจว่าคำตอบครบ (ใช้ข้อมูลทดสอบแยก ลบได้) — วิธีใช้กับระบบจริงดู [docs/load-test.md](docs/load-test.md) |
 | `npm run db:reset` | ล้าง DB local แล้ว apply migrations ใหม่ |
 | `npm run db:types` | generate `src/types/database.ts` จาก schema |
 | `npm run seed:dev` · `npm run create-admin` | ข้อมูลทดสอบ · admin คนแรก |
