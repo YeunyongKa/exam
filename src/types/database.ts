@@ -231,16 +231,43 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"examination_seb_settings": {
+                },"examination_seb_grants": {
                   Row: {
-                    "browser_exam_keys": (string)[],"config_key_hashes": (string)[],"created_at": string,"examination_id": string,"quit_url": string | null,"updated_at": string
+                    "examination_id": string,"last_verified_at": string,"student_id": string,"verified_until": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "browser_exam_keys"?: (string)[],"config_key_hashes"?: (string)[],"created_at"?: string,"examination_id": string,"quit_url"?: string | null,"updated_at"?: string
+                    "examination_id": string,"last_verified_at"?: string,"student_id": string,"verified_until": string
                   }
                   Update: {
-                    "browser_exam_keys"?: (string)[],"config_key_hashes"?: (string)[],"created_at"?: string,"examination_id"?: string,"quit_url"?: string | null,"updated_at"?: string
+                    "examination_id"?: string,"last_verified_at"?: string,"student_id"?: string,"verified_until"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "examination_seb_grants_examination_id_fkey"
+      columns: ["examination_id"]
+isOneToOne: false
+      referencedRelation: "examinations"
+      referencedColumns: ["id"]
+    },
+                    {
+      foreignKeyName: "examination_seb_grants_student_id_fkey"
+      columns: ["student_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"examination_seb_settings": {
+                  Row: {
+                    "browser_exam_keys": (string)[],"config_key_hashes": (string)[],"created_at": string,"examination_id": string,"quit_password": string | null,"quit_url": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "browser_exam_keys"?: (string)[],"config_key_hashes"?: (string)[],"created_at"?: string,"examination_id": string,"quit_password"?: string | null,"quit_url"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "browser_exam_keys"?: (string)[],"config_key_hashes"?: (string)[],"created_at"?: string,"examination_id"?: string,"quit_password"?: string | null,"quit_url"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

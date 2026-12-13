@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv } from "@/lib/env";
 import { isPublicPath, safeNextPath } from "@/lib/auth/roles";
+import { REQUEST_URL_HEADER } from "@/lib/request-url";
 
 /**
  * Refreshes the Supabase session cookie on every request and performs an
@@ -10,7 +11,7 @@ import { isPublicPath, safeNextPath } from "@/lib/auth/roles";
  */
 export async function updateSession(request: NextRequest) {
   const env = getPublicEnv();
-  let response = NextResponse.next({ request });
+  let response = forward(request);
 
   const supabase = createServerClient(
     env.NEXT_PUBLIC_SUPABASE_URL,
@@ -22,7 +23,7 @@ export async function updateSession(request: NextRequest) {
         },
         setAll(cookiesToSet, headers) {
           for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-          response = NextResponse.next({ request });
+          response = forward(request);
           for (const { name, value, options } of cookiesToSet) {
             response.cookies.set(name, value, options);
           }
@@ -55,6 +56,18 @@ export async function updateSession(request: NextRequest) {
   }
 
   return response;
+}
+
+/**
+ * Passes the request on, adding the full URL the browser asked for. Safe Exam
+ * Browser hashes that exact URL into its request headers, so the server needs
+ * it to verify them, also inside Server Actions, where the page URL is
+ * otherwise unknown.
+ */
+function forward(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.set(REQUEST_URL_HEADER, request.nextUrl.href);
+  return NextResponse.next({ request: { headers } });
 }
 
 function redirectWithCookies(url: URL, from: NextResponse) {

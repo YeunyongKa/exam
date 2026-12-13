@@ -9,6 +9,8 @@ import { sessionClosesAt } from "@/lib/exam/workspace";
 import { loadSubmissionSummary } from "@/lib/exam/submissions";
 import { ExamWorkspace, type SavedAnswer } from "@/components/exam/exam-workspace";
 import { parseCounts, type ProctorRules } from "@/lib/exam/proctoring";
+import { grantSeb, hasSebGrant, verifySebRequest } from "@/lib/seb/server";
+import { SebGate, SebKeepAlive } from "@/components/exam/seb";
 
 export const metadata: Metadata = { title: "Examination" };
 // Submit Answer grades on Judge0 inside the Server Action request.
@@ -54,7 +56,7 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
     supabase
       .from("examinations")
       .select(
-        "require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits, allow_copy_paste, allow_right_click, allow_leave_page, show_warnings",
+        "require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits, allow_copy_paste, allow_right_click, allow_leave_page, show_warnings, require_seb",
       )
       .eq("id", examId)
       .single(),
@@ -79,7 +81,22 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
     new Date(closesAt).getTime() > new Date(serverNow).getTime();
 
   const { dict, locale } = await getDictionary();
+
+  // Safe Exam Browser: a running examination is shown only when this request
+  // comes from SEB with the examination's configuration, or SEB was verified
+  // moments ago (e.g. by the Start button just before this page).
+  const requireSeb = running && rulesRow?.require_seb === true;
+  if (requireSeb) {
+    const verified = await verifySebRequest(examId);
+    if (verified) await grantSeb(examId, user.id);
+    else if (!(await hasSebGrant(examId, user.id))) {
+      return <SebGate examId={examId} backHref={`/student/exams/${examId}`} labels={dict.seb} />;
+    }
+  }
+
   return (
+    <>
+    {requireSeb ? <SebKeepAlive examId={examId} lostLabel={dict.seb.lost} /> : null}
     <ExamWorkspace
       mode={running ? "exam" : "readonly"}
       student={{ name: user.fullName, code: user.studentId }}
@@ -99,5 +116,6 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
       proctor={rules ? { rules, counts: parseCounts(countsRaw) } : undefined}
       proctorLabels={dict.proctor}
     />
+    </>
   );
 }

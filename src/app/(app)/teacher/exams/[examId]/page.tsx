@@ -18,6 +18,7 @@ import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { ExamForm } from "../exam-form";
 import { DuplicateExamForm } from "./duplicate-form";
+import { SebSettingsForm } from "./seb-settings-form";
 
 export default async function ExamPage({ params }: PageProps<"/teacher/exams/[examId]">) {
   await requireRole("teacher", "admin");
@@ -36,6 +37,13 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .eq("id", examId)
     .maybeSingle();
   if (!exam || !exam.course) notFound();
+
+  // RLS: only teachers of the course can read the SEB settings.
+  const { data: sebRow } = await supabase
+    .from("examination_seb_settings")
+    .select("quit_password, config_key_hashes, browser_exam_keys")
+    .eq("examination_id", examId)
+    .maybeSingle();
 
   const [{ data: languages }, { data: problems }, { data: locked }] = await Promise.all([
     supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
@@ -250,6 +258,26 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
             labels={dict.exams}
             errors={dict.errors}
           />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title={dict.seb.teacherTitle} />
+        <div className="p-5">
+          {exam.require_seb ? (
+            <SebSettingsForm
+              examId={exam.id}
+              initial={{
+                quitPassword: sebRow?.quit_password ?? "",
+                configKeys: (sebRow?.config_key_hashes ?? []).join("\n"),
+                browserExamKeys: (sebRow?.browser_exam_keys ?? []).join("\n"),
+              }}
+              labels={dict.seb}
+              errors={dict.errors}
+            />
+          ) : (
+            <p className="text-sm text-slate-600">{dict.seb.teacherOff}</p>
+          )}
         </div>
       </Card>
 

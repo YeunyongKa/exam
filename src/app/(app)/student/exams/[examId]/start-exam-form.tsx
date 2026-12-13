@@ -5,6 +5,7 @@ import { Loader2, Play } from "lucide-react";
 import { startExam } from "@/lib/actions/exam-session";
 import type { FormState } from "@/lib/actions/helpers";
 import { Alert } from "@/components/ui/alert";
+import { SebKeyFields } from "@/components/exam/seb";
 
 export function StartExamForm({
   examId,
@@ -23,6 +24,7 @@ export function StartExamForm({
   return (
     <form action={action} className="space-y-2">
       <input type="hidden" name="examId" value={examId} />
+      <SebKeyFields />
       {state.error ? <Alert>{errors[state.error] ?? errors.server}</Alert> : null}
       <button
         type="submit"

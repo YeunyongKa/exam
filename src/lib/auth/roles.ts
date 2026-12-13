@@ -22,7 +22,9 @@ export const AREA_ROLES: Record<string, readonly AppRole[]> = {
   "/account": ["student", "teacher", "admin"],
 };
 
-const PUBLIC_PATHS = ["/login"];
+// /seb: Safe Exam Browser quit page and the .seb download that SEB fetches
+// without the student's cookies (the download checks its own signed token).
+const PUBLIC_PATHS = ["/login", "/seb", "/api/seb"];
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
