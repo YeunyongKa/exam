@@ -18,6 +18,7 @@
  * 100 % answers are kept), embedded Moodle files (@@PLUGINFILE@@).
  */
 import { buildLogicQuestion, ESSAY_DEFAULT_LENGTH, type LogicAuthoring } from "@/lib/exam/logic";
+import type { Difficulty } from "@/lib/exam/randomize";
 
 export const GIFT_MAX_TEXT = 3_000_000;
 export const GIFT_MAX_QUESTIONS = 1000;
@@ -48,6 +49,8 @@ export type GiftQuestion = {
   /** First line of the item in the file (1-based). */
   line: number;
   category: string | null;
+  /** From the last part of $CATEGORY ("…/ง่าย"), when it names a level. */
+  difficulty: Difficulty | null;
   title: string;
   description: string;
   status: "ok" | "skipped";
@@ -197,6 +200,23 @@ export function cleanCategory(raw: string): string | null {
   return c ? c.slice(0, 300) : null;
 }
 
+const LEVEL_WORDS: [RegExp, Difficulty][] = [
+  [/^(ระดับ\s*)?(ง่าย(มาก)?|ค่อนข้างง่าย)$|^(very\s+)?easy$/i, "easy"],
+  [/^(ระดับ\s*)?(ปานกลาง|กลาง)$|^(medium|moderate|normal|intermediate)$/i, "medium"],
+  [/^(ระดับ\s*)?(ยาก(มาก)?|ค่อนข้างยาก)$|^(very\s+)?(hard|difficult)$/i, "hard"],
+];
+
+/** "MIS/บทที่ 2/ง่าย" → category "MIS/บทที่ 2", difficulty "easy". */
+export function splitDifficulty(category: string | null): { category: string | null; difficulty: Difficulty | null } {
+  if (!category) return { category, difficulty: null };
+  const parts = category.split("/");
+  const last = parts[parts.length - 1].trim();
+  const hit = LEVEL_WORDS.find(([re]) => re.test(last));
+  if (!hit) return { category, difficulty: null };
+  parts.pop();
+  return { category: parts.length ? parts.join("/") : null, difficulty: hit[1] };
+}
+
 // --- Answers ------------------------------------------------------------------------
 type Answer = { mark: "=" | "~"; weight: number | null; text: string; feedback: boolean };
 
@@ -262,7 +282,13 @@ const base = (): LogicAuthoring => ({
   revealBugCount: false,
 });
 
-function parseQuestion(text: string, index: number, line: number, category: string | null): GiftQuestion {
+function parseQuestion(
+  text: string,
+  index: number,
+  line: number,
+  category: string | null,
+  difficulty: Difficulty | null,
+): GiftQuestion {
   const excerpt = text.slice(0, 300);
   const warnings = new Set<GiftIssue>();
   const result = (
@@ -272,6 +298,7 @@ function parseQuestion(text: string, index: number, line: number, category: stri
     index,
     line,
     category,
+    difficulty,
     title: fields.title ?? "",
     description: fields.description ?? "",
     status,
@@ -457,6 +484,7 @@ export function parseGift(input: string): GiftResult {
   const questions: GiftQuestion[] = [];
   const categories: string[] = [];
   let category: string | null = null;
+  let difficulty: Difficulty | null = null;
   let tooMany = false;
 
   for (const b of blocks(text)) {
@@ -466,7 +494,7 @@ export function parseGift(input: string): GiftResult {
     for (;;) {
       const m = /^\s*\$CATEGORY:\s*(.*)(\n|$)/i.exec(body);
       if (!m) break;
-      category = cleanCategory(m[1]);
+      ({ category, difficulty } = splitDifficulty(cleanCategory(m[1])));
       if (category && !categories.includes(category)) categories.push(category);
       body = body.slice(m[0].length);
       line++;
@@ -476,7 +504,7 @@ export function parseGift(input: string): GiftResult {
       tooMany = true;
       break;
     }
-    questions.push(parseQuestion(body, questions.length + 1, line, category));
+    questions.push(parseQuestion(body, questions.length + 1, line, category, difficulty));
   }
   return { questions, categories, tooMany };
 }

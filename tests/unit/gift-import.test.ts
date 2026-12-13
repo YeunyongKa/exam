@@ -166,3 +166,42 @@ describe("bank tags", async () => {
     expect(parseTags(Array.from({ length: 30 }, (_, i) => `t${i}`).join(","))).toHaveLength(20);
   });
 });
+
+describe("GIFT: difficulty from the category", async () => {
+  const { splitDifficulty } = await import("@/lib/bank/gift");
+  it("takes ง่าย / ปานกลาง / ยาก off the end of the category", () => {
+    const r = parseGift(`$CATEGORY: $course$/MIS/บทที่ 2/ง่าย
+
+A {T}
+
+$CATEGORY: $course$/MIS/บทที่ 2/ปานกลาง
+
+B {T}
+
+$CATEGORY: $course$/top/Default for MIS/บทที่ 2/ยาก
+
+C {T}
+
+$CATEGORY: $course$/MIS/บทที่ 3
+
+D {T}`);
+    expect(r.questions.map((q) => [q.category, q.difficulty])).toEqual([
+      ["MIS/บทที่ 2", "easy"],
+      ["MIS/บทที่ 2", "medium"],
+      ["บทที่ 2", "hard"],
+      ["MIS/บทที่ 3", null],
+    ]);
+    expect(r.categories).toEqual(["MIS/บทที่ 2", "บทที่ 2", "MIS/บทที่ 3"]);
+  });
+
+  it("English and close variants; only the last part counts", () => {
+    expect(splitDifficulty("Ch1/Easy")).toEqual({ category: "Ch1", difficulty: "easy" });
+    expect(splitDifficulty("Ch1/medium")).toEqual({ category: "Ch1", difficulty: "medium" });
+    expect(splitDifficulty("Ch1/very hard")).toEqual({ category: "Ch1", difficulty: "hard" });
+    expect(splitDifficulty("Ch1/ยากมาก")).toEqual({ category: "Ch1", difficulty: "hard" });
+    expect(splitDifficulty("Ch1/ระดับง่าย")).toEqual({ category: "Ch1", difficulty: "easy" });
+    expect(splitDifficulty("ง่าย")).toEqual({ category: null, difficulty: "easy" });
+    expect(splitDifficulty("ง่าย/บทที่ 1")).toEqual({ category: "ง่าย/บทที่ 1", difficulty: null });
+    expect(splitDifficulty("Ch1/ความยากจน")).toEqual({ category: "Ch1/ความยากจน", difficulty: null });
+  });
+});

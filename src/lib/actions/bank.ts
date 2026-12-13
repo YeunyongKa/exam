@@ -262,7 +262,8 @@ export async function importGift(_prev: FormState, formData: FormData): Promise<
       max_score: maxScore,
       scoring_mode: "partial" as const,
       tags,
-      difficulty,
+      // A level in the file's category wins; the picker is for the rest.
+      difficulty: q.difficulty ?? difficulty,
       source: "gift",
     });
   }
