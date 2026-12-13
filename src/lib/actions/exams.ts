@@ -10,15 +10,13 @@ import {
   examColumns,
   examFormValues,
   examSchema,
-  logicQuestionFormValues,
-  logicQuestionSchema,
   questionFormValues,
   questionSchema,
   testCaseFormValues,
   testCaseSchema,
   type ExamStatusAction,
 } from "@/lib/validation/exams";
-import { buildLogicQuestion, parseLineList, shortAnswerList } from "@/lib/exam/logic";
+import { parseLogicQuestionForm } from "@/lib/exam/logic-form";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -237,33 +235,9 @@ export async function saveLogicQuestion(_prev: FormState, formData: FormData): P
   const examId = formData.get("examId");
   const questionId = formData.get("questionId");
   if (!isUuid(examId) || (questionId && !isUuid(questionId))) return { error: "forbidden" };
-  const parsed = logicQuestionSchema.safeParse(logicQuestionFormValues(formData));
-  if (!parsed.success) return { fields: fieldErrors(parsed.error) };
-  const v = parsed.data;
-
-  const bugLines = v.questionType === "find_bug" ? parseLineList(v.bugLines) : [];
-  if (bugLines === null) return { fields: { bugLines: "logic_bug_line_range" } };
-  const built = buildLogicQuestion({
-    type: v.questionType,
-    language: v.language,
-    source: v.source,
-    parsonsIndent: v.parsonsIndent,
-    ignoreCase: v.ignoreCase,
-    ignoreWhitespace: v.ignoreWhitespace,
-    expectedOutputs: [v.expectedOutput, v.altOutput],
-    bugLines,
-    revealBugCount: v.revealBugCount,
-    options: v.options,
-    correctOptions: v.correctOptions,
-    multipleAnswers: v.multipleAnswers,
-    shuffleOptions: v.shuffleOptions,
-    trueFalseAnswer: v.trueFalseAnswer,
-    shortAnswers: shortAnswerList(v.shortAnswers),
-    tolerance: v.tolerance,
-    essayMaxLength: v.essayMaxLength,
-    essayGuide: v.essayGuide,
-  });
-  if (!built.ok) return { fields: { [built.field]: built.error } };
+  const form = parseLogicQuestionForm(formData);
+  if (!form.ok) return form.state;
+  const { v, built } = form;
 
   const columns = {
     title: v.title,

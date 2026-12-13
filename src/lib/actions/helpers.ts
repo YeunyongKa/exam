@@ -37,6 +37,9 @@ export function dbErrorKey(error: DbError): string {
   if (msg.includes("EXAM_NOT_PUBLISHABLE")) return "exam_not_publishable";
   if (msg.includes("EXAM_INVALID_TRANSITION")) return "exam_invalid_transition";
   if (msg.includes("EXAM_COURSE_IMMUTABLE")) return "forbidden";
+  if (msg.includes("BANK_FORBIDDEN")) return "forbidden";
+  if (msg.includes("BANK_TOO_MANY")) return "bank_too_many";
+  if (msg.includes("BANK_COUNT_RANGE")) return "bank_count_range";
   if (/not a teacher/i.test(msg)) return "not_a_teacher";
   if (/not a student/i.test(msg)) return "not_a_student";
   switch (error?.code) {

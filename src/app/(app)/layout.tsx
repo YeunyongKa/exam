@@ -20,6 +20,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           { key: "users" as const, href: "/admin/users", label: dict.nav.users },
         ]
       : []),
+    ...(user.role === "teacher" || user.role === "admin"
+      ? [{ key: "bank" as const, href: "/teacher/bank", label: dict.nav.bank }]
+      : []),
     { key: "account", href: "/account", label: dict.nav.account },
   ];
 
