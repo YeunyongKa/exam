@@ -24,13 +24,21 @@ export default async function TakeExamPage({ params }: PageProps<"/student/take/
   const supabase = await createClient();
   // The session is created only by start_examination_session (the Start
   // button). Without one, go back to the examination page.
-  const { data: session } = await supabase
-    .from("examination_sessions")
-    .select("id, status, deadline_at, extra_seconds, submitted_at")
-    .eq("examination_id", examId)
-    .eq("student_id", user.id)
-    .maybeSingle();
+  const loadSession = () =>
+    supabase
+      .from("examination_sessions")
+      .select("id, status, deadline_at, extra_seconds, submitted_at, pending_extra_minutes")
+      .eq("examination_id", examId)
+      .eq("student_id", user.id)
+      .maybeSingle();
+  let { data: session } = await loadSession();
   if (!session) redirect(`/student/exams/${examId}`);
+  if (session.pending_extra_minutes > 0) {
+    // Reopened by the teacher: opening the examination starts the extra minutes.
+    const { data: claimed } = await supabase.rpc("claim_reopened_time", { p_session_id: session.id });
+    if (claimed) ({ data: session } = await loadSession());
+    if (!session) redirect(`/student/exams/${examId}`);
+  }
 
   const loaded = await loadWorkspaceExam(examId);
   if (!loaded || loaded.questions.length === 0) notFound();

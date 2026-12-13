@@ -100,6 +100,11 @@ export async function extendSessionTime(_prev: FormState, formData: FormData): P
   return {
     ok: true,
     nonce: Date.now(),
-    info: { minutes, closesAt: row.closes_at, reopened: row.reopened ? 1 : 0 },
+    info: {
+      minutes: row.reopened ? row.pending_minutes : minutes,
+      closesAt: row.closes_at ?? "",
+      waitsUntil: row.waits_until ?? "",
+      reopened: row.reopened ? 1 : 0,
+    },
   };
 }

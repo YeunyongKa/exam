@@ -9,7 +9,7 @@ import { isUuid } from "@/lib/actions/helpers";
 import { setSessionReviewStatus } from "@/lib/actions/proctoring";
 import { APP_TIME_ZONE } from "@/lib/datetime";
 import { formatDateTime } from "@/lib/format";
-import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
+import { sessionClosesAt, sessionIsRunning, sessionWaitsForStudent } from "@/lib/exam/workspace";
 import { activityFlags, formatAway, parseCounts } from "@/lib/exam/proctoring";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +34,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
   const { data: session } = await supabase
     .from("examination_sessions")
     .select(
-      `id, examination_id, status, started_at, deadline_at, extra_seconds, submitted_at, review_status, ip_address, user_agent,
+      `id, examination_id, status, started_at, deadline_at, extra_seconds, pending_extra_minutes, pending_resume_by, submitted_at, review_status, ip_address, user_agent,
        student:profiles (full_name, student_id),
        exam:examinations (title, status, end_at, require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits,
                           allow_copy_paste, allow_right_click, allow_leave_page)`,
@@ -82,7 +82,14 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
   const running = sessionIsRunning(session, exam);
   const closesAt = sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds);
   const extraMinutes = (extensions ?? []).reduce((sum, x) => sum + x.minutes, 0);
-  const extendSituation = running ? "running" : session.status === "in_progress" ? "time_up" : "submitted";
+  const waiting = sessionWaitsForStudent(session);
+  const extendSituation = running
+    ? "running"
+    : waiting
+      ? "waiting"
+      : session.status === "in_progress"
+        ? "time_up"
+        : "submitted";
   const student = session.student;
 
   const detailText = (e: NonNullable<typeof events>[number]) => {
@@ -201,7 +208,7 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
           <div className="text-right text-sm">
             <p className="text-slate-500">{L.extendClosesAt}</p>
             <p className="font-semibold tabular-nums" data-testid="extend-closes-at">
-              {formatDateTime(closesAt, locale)}
+              {waiting ? L.extendWaitingShort : formatDateTime(closesAt, locale)}
             </p>
             {extraMinutes > 0 ? (
               <p className="mt-1">
@@ -210,6 +217,14 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
             ) : null}
           </div>
         </div>
+        {waiting ? (
+          <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="extend-waiting">
+            {t(L.extendWaiting, {
+              minutes: session.pending_extra_minutes,
+              time: formatDateTime(session.pending_resume_by, locale),
+            })}
+          </p>
+        ) : null}
         {session.status === "terminated" ? (
           <p className="text-sm text-red-700">{L.extendTerminated}</p>
         ) : exam.status !== "published" ? (
@@ -234,7 +249,8 @@ export default async function TimelinePage({ params }: PageProps<"/teacher/exams
                   <Badge tone="amber">{t(L.extendBadge, { minutes: x.minutes })}</Badge>
                   {x.reopened ? <Badge tone="red">{L.extendReopenedTag}</Badge> : null}
                   <span className="text-slate-600">
-                    {formatDateTime(x.previous_closes_at, locale)} → {formatDateTime(x.new_closes_at, locale)}
+                    {formatDateTime(x.previous_closes_at, locale)} →{" "}
+                    {x.new_closes_at ? formatDateTime(x.new_closes_at, locale) : L.extendStartsOnReturn}
                   </span>
                   {x.teacher?.full_name ? (
                     <span className="text-slate-500">

@@ -156,3 +156,19 @@ export function finishChecklist(qs: FinishQuestionState[]): { unanswered: number
   }
   return { unanswered, notSubmitted };
 }
+
+/**
+ * Reopened by the teacher and waiting for the student: the extra minutes
+ * start when the student opens the examination again (before resume-by).
+ */
+export function sessionWaitsForStudent(
+  session: { status: string; pending_extra_minutes?: number | null; pending_resume_by?: string | null },
+  now: number = Date.now(),
+): boolean {
+  return (
+    session.status === "in_progress" &&
+    (session.pending_extra_minutes ?? 0) > 0 &&
+    !!session.pending_resume_by &&
+    new Date(session.pending_resume_by).getTime() > now
+  );
+}

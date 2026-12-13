@@ -27,7 +27,7 @@ export function ExtendTimeForm({
 }: {
   examId: string;
   sessionId: string;
-  situation: "running" | "time_up" | "submitted";
+  situation: "running" | "time_up" | "submitted" | "waiting";
   locale: Locale;
   L: Dictionary["monitor"];
   errors: Messages;
@@ -40,14 +40,20 @@ export function ExtendTimeForm({
 
   const reopen = situation !== "running";
   const note =
-    situation === "running" ? L.extendRunning : situation === "time_up" ? L.extendReopenTimeUp : L.extendReopenSubmitted;
+    situation === "running"
+      ? L.extendRunning
+      : situation === "time_up"
+        ? L.extendReopenTimeUp
+        : situation === "submitted"
+          ? L.extendReopenSubmitted
+          : null;
   const minutesError = fieldError(state, errors, "minutes");
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-3" data-testid="extend-time-form">
       <input type="hidden" name="examId" value={examId} />
       <input type="hidden" name="sessionId" value={sessionId} />
-      <p className={`text-sm ${reopen ? "text-amber-800" : "text-slate-600"}`}>{note}</p>
+      {note ? <p className={`text-sm ${reopen ? "text-amber-800" : "text-slate-600"}`}>{note}</p> : null}
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-32">
           <Field label={L.extendMinutes} htmlFor="extend-minutes" error={minutesError}>
@@ -87,7 +93,7 @@ export function ExtendTimeForm({
         </div>
         <Button type="submit" variant={reopen ? "danger" : "primary"} disabled={pending} data-testid="extend-submit">
           <Clock className="size-4" aria-hidden />
-          {reopen ? L.reopenSubmit : L.extendSubmit}
+          {situation === "time_up" || situation === "submitted" ? L.reopenSubmit : L.extendSubmit}
         </Button>
       </div>
       {state.ok && state.info ? (
@@ -95,7 +101,10 @@ export function ExtendTimeForm({
           <span data-testid="extend-result">
             {t(Number(state.info.reopened) ? L.extendReopened : L.extendDone, {
               minutes: Number(state.info.minutes ?? 0),
-              time: formatDateTime(String(state.info.closesAt ?? ""), locale),
+              time: formatDateTime(
+                String((Number(state.info.reopened) ? state.info.waitsUntil : state.info.closesAt) ?? ""),
+                locale,
+              ),
             })}
           </span>
         </Alert>

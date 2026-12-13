@@ -49,6 +49,10 @@ export async function startExam(_prev: FormState, formData: FormData): Promise<F
     return { error: key };
   }
 
+  // A session the teacher reopened: the extra minutes start now.
+  const { error: claimError } = await supabase.rpc("claim_reopened_time", { p_session_id: row.session_id });
+  if (claimError) console.error("[startExam] claim", claimError.message);
+
   if (!row.resumed) {
     // Informational only. Written with the service role because students
     // have no UPDATE privilege on their session row.
@@ -223,6 +227,8 @@ export async function getSessionTiming(input: unknown): Promise<SessionTimingRes
   }
 
   const supabase = await createClient();
+  // The page is open again after the teacher reopened the session: start the minutes.
+  await supabase.rpc("claim_reopened_time", { p_session_id: sessionId });
   const { data, error } = await supabase.rpc("examination_session_timing", { p_session_id: sessionId });
   const row = data?.[0];
   if (error || !row) {
