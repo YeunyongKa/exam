@@ -155,14 +155,40 @@ describe.skipIf(!hasDb())("extra time for one student", () => {
     expect((await timing(student, sessionId)).running).toBe(false);
     expect(await save(student, sessionId, "print(1)")).toBe(false);
 
-    const { data, error } = await teacher.rpc("extend_examination_session", { p_session_id: sessionId, p_minutes: 15 });
+    const { data, error } = await teacher.rpc("extend_examination_session", { p_session_id: sessionId, p_minutes: 10 });
     expect(error).toBeNull();
     expect(data![0].reopened).toBe(true);
-    const closes = new Date(data![0].closes_at).getTime();
-    expect(Math.abs(closes - (Date.now() + 15 * MIN))).toBeLessThan(MIN);
+    expect(data![0].closes_at).toBeNull();
+    expect(data![0].pending_minutes).toBe(10);
+    expect(Math.abs(new Date(data![0].waits_until).getTime() - (Date.now() + 30 * MIN))).toBeLessThan(MIN);
 
+    // Still closed while the teacher waits for the student; a second grant adds up.
+    const waiting = await timing(student, sessionId);
+    expect(waiting.running).toBe(false);
+    expect(waiting.pending_minutes).toBe(10);
+    expect(await save(student, sessionId, "print(1)")).toBe(false);
+    const more = await teacher.rpc("extend_examination_session", { p_session_id: sessionId, p_minutes: 5 });
+    expect(more.data![0].pending_minutes).toBe(15);
+
+    // Somebody else cannot start the student's minutes.
+    expect((await student2.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(false);
+    expect((await teacher.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(false);
+
+    // The student comes back: the 15 minutes start now.
+    const claim = await student.rpc("claim_reopened_time", { p_session_id: sessionId });
+    expect(claim.data).toBe(true);
     const t = await timing(student, sessionId);
     expect(t.running).toBe(true);
+    expect(t.pending_minutes).toBe(0);
+    expect(Math.abs(new Date(t.closes_at).getTime() - (Date.now() + 15 * MIN))).toBeLessThan(MIN);
+    expect((await student.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(false);
+    const { data: hist } = await teacher
+      .from("session_time_extensions")
+      .select("new_closes_at, waits_for_student")
+      .eq("session_id", sessionId)
+      .eq("waits_for_student", true);
+    expect(hist).toHaveLength(2);
+    expect(hist!.every((h) => h.new_closes_at === null || new Date(h.new_closes_at).getTime() > Date.now())).toBe(true);
     expect(await save(student, sessionId, "print(1)")).toBe(true);
     const canRun = await student.rpc("examination_can_run", {
       p_session_id: sessionId,
@@ -193,7 +219,24 @@ describe.skipIf(!hasDb())("extra time for one student", () => {
     expect(data![0].reopened).toBe(true);
     const { data: row } = await svc.from("examination_sessions").select("status, submitted_at").eq("id", sessionId).single();
     expect(row).toEqual({ status: "in_progress", submitted_at: null });
+    expect(await save(student, sessionId, "print(2)")).toBe(false);
+    expect((await student.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(true);
     expect(await save(student, sessionId, "print(2)")).toBe(true);
+  });
+
+  it("the offer lapses when the student does not come back in time", async () => {
+    // Run the session out, reopen, then let the waiting time pass.
+    await svc.from("examination_sessions").update({ deadline_at: minutesFromNow(-1) }).eq("id", sessionId);
+    const r = await teacher.rpc("extend_examination_session", { p_session_id: sessionId, p_minutes: 5 });
+    expect(r.data![0].reopened).toBe(true);
+    await svc.from("examination_sessions").update({ pending_resume_by: minutesFromNow(-1) }).eq("id", sessionId);
+    expect((await timing(student, sessionId)).pending_minutes).toBe(0);
+    expect((await student.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(false);
+    expect((await timing(student, sessionId)).running).toBe(false);
+    // The teacher can reopen again.
+    await teacher.rpc("extend_examination_session", { p_session_id: sessionId, p_minutes: 5 });
+    expect((await student.rpc("claim_reopened_time", { p_session_id: sessionId })).data).toBe(true);
+    expect((await timing(student, sessionId)).running).toBe(true);
   });
 
   it("moving the examination end earlier still closes extended sessions earlier", async () => {

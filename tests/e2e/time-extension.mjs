@@ -1,7 +1,9 @@
 /**
  * Browser test of extra time for one student: the teacher adds minutes on the
  * behaviour timeline, the student's open examination page picks them up by
- * itself; then the session runs out and the teacher reopens it.
+ * itself; then the session runs out and the teacher reopens it, once with
+ * the student's page open and once while the student is away (the minutes
+ * start only when the student comes back).
  * Needs the app running on BASE_URL, the dev seed loaded (npm run seed:dev)
  * and .env.local pointing at the same LOCAL Supabase.
  * Run: npm run test:e2e:time-extension
@@ -119,6 +121,24 @@ try {
   await sp.waitForSelector('[data-testid=timer]', { timeout: 45_000 });
   const reopened = await timerSeconds(sp);
   check('reopened student page counts about 5 minutes', reopened > 240 && reopened <= 300, `got ${reopened}`);
+
+  // Away: time runs out again, the student leaves, the teacher reopens for 3
+  // minutes, the student comes back 40 s later and still gets 3 full minutes.
+  must(await db.from('examination_sessions').update({ deadline_at: iso(-1) }).eq('id', session.id));
+  await sp.goto(`${BASE}/student`);
+  await tp.goto(`${BASE}/teacher/exams/${examId}/monitor/${session.id}`);
+  await tp.fill('#extend-minutes', '3');
+  await tp.click('[data-testid=extend-submit]');
+  await tp.waitForSelector('[data-testid=extend-result]');
+  await tp.reload();
+  check('teacher sees the session waiting for the student', (await tp.locator('[data-testid=extend-waiting]').count()) === 1);
+  await sp.waitForTimeout(40_000);
+  await sp.goto(`${BASE}/student/exams/${examId}`);
+  check('student sees the waiting minutes', (await sp.locator('[data-testid=reopened-waiting]').innerText()).includes('3'));
+  await Promise.all([sp.waitForURL(`**/student/take/${examId}`), sp.click('[data-testid=start-exam]')]);
+  await sp.waitForSelector('[data-testid=timer]');
+  const back = await timerSeconds(sp);
+  check('minutes start when the student comes back', back > 170 && back <= 180, `got ${back}`);
 } finally {
   await browser.close();
   console.log(results.join('\n'));

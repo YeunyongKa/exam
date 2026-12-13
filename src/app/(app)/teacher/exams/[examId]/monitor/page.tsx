@@ -7,7 +7,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/dictionaries";
 import { isUuid } from "@/lib/actions/helpers";
 import { APP_TIME_ZONE } from "@/lib/datetime";
-import { sessionIsRunning } from "@/lib/exam/workspace";
+import { sessionIsRunning, sessionWaitsForStudent } from "@/lib/exam/workspace";
 import { activityFlags, formatAway } from "@/lib/exam/proctoring";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +55,7 @@ export default async function MonitorPage({
   const [{ data: sessions }, { data: summary, error: summaryError }, { data: extensions }] = await Promise.all([
     supabase
       .from("examination_sessions")
-      .select("id, status, deadline_at, extra_seconds, submitted_at, review_status, student:profiles (full_name, student_id)")
+      .select("id, status, deadline_at, extra_seconds, pending_extra_minutes, pending_resume_by, submitted_at, review_status, student:profiles (full_name, student_id)")
       .eq("examination_id", examId),
     supabase.rpc("examination_activity_summary", { p_examination_id: examId }),
     supabase.from("session_time_extensions").select("session_id, minutes").eq("examination_id", examId),
@@ -180,7 +180,11 @@ export default async function MonitorPage({
                     <span className="block text-xs text-slate-600">{s.student?.full_name ?? "–"}</span>
                   </td>
                   <td className="px-4 py-2 text-slate-600">
-                    {s.status === "in_progress" && !running ? ws.timeUp : (sessionLabel[s.status] ?? s.status)}
+                    {s.status === "in_progress" && !running
+                      ? sessionWaitsForStudent(s, now)
+                        ? L.extendWaitingShort
+                        : ws.timeUp
+                      : (sessionLabel[s.status] ?? s.status)}
                     {extraMinutes.has(s.id) ? (
                       <span className="ml-1.5" data-testid="extra-time-badge">
                         <Badge tone="amber">{t(L.extendBadge, { minutes: extraMinutes.get(s.id) ?? 0 })}</Badge>

@@ -11,7 +11,7 @@ import { isUuid } from "@/lib/actions/helpers";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
-import { sessionClosesAt, sessionIsRunning } from "@/lib/exam/workspace";
+import { sessionClosesAt, sessionIsRunning, sessionWaitsForStudent } from "@/lib/exam/workspace";
 import { StartExamForm } from "./start-exam-form";
 import { requestOrigin, sebDownloadPath } from "@/lib/seb/server";
 import { SebQuitButton } from "@/components/exam/seb";
@@ -41,13 +41,15 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
 
   const { data: session } = await supabase
     .from("examination_sessions")
-    .select("id, status, started_at, deadline_at, extra_seconds, submitted_at")
+    .select("id, status, started_at, deadline_at, extra_seconds, submitted_at, pending_extra_minutes, pending_resume_by")
     .eq("examination_id", examId)
     .eq("student_id", user.id)
     .maybeSingle();
 
   const phase = examPhase(exam);
-  const sessionRunning = session ? sessionIsRunning(session, exam) : false;
+  // Reopened by the teacher and waiting: "continue" starts the extra minutes.
+  const waitingForStudent = !!session && sessionWaitsForStudent(session);
+  const sessionRunning = session ? sessionIsRunning(session, exam) || waitingForStudent : false;
   const ws = dict.examWorkspace;
   const sessionLabel: Record<string, string> = {
     in_progress: ws.sessionInProgress,
@@ -197,17 +199,26 @@ export default async function StudentExamPage({ params, searchParams }: PageProp
                   <p>
                     <span className="text-slate-500">{ws.status}: </span>
                     <span className="font-medium" data-testid="session-status">
-                      {sessionRunning ? ws.sessionInProgress : session.status === "in_progress" ? ws.timeUp : sessionLabel[session.status]}
+                      {waitingForStudent ? s.reopenedStatus : sessionRunning ? ws.sessionInProgress : session.status === "in_progress" ? ws.timeUp : sessionLabel[session.status]}
                     </span>
                   </p>
                   <p>
                     <span className="text-slate-500">{s.startedAt}: </span>
                     {formatDateTime(session.started_at, locale)}
                   </p>
-                  <p>
-                    <span className="text-slate-500">{s.deadline}: </span>
-                    {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds), locale)}
-                  </p>
+                  {waitingForStudent ? (
+                    <p className="font-medium text-emerald-800" data-testid="reopened-waiting">
+                      {t(s.reopenedWaiting, {
+                        minutes: session.pending_extra_minutes,
+                        time: formatDateTime(session.pending_resume_by, locale),
+                      })}
+                    </p>
+                  ) : (
+                    <p>
+                      <span className="text-slate-500">{s.deadline}: </span>
+                      {formatDateTime(sessionClosesAt(session.deadline_at, exam.end_at, session.extra_seconds), locale)}
+                    </p>
+                  )}
                   {session.status === "submitted" && session.submitted_at ? (
                     <p data-testid="submitted-at">
                       <span className="text-slate-500">{s.submittedAt}: </span>
