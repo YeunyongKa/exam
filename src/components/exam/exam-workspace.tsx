@@ -517,7 +517,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
     expired || tone === "danger"
       ? "bg-red-600 text-white"
       : tone === "warning"
-        ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300"
+        ? "bg-red-100 text-red-800 ring-1 ring-red-300"
         : "bg-slate-100 text-slate-900";
 
   return (
@@ -612,7 +612,7 @@ export function ExamWorkspace(props: WorkspaceProps) {
             : L.readOnlyNote}
         </p>
       ) : expired ? (
-        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-1.5 text-sm font-medium text-red-800" data-testid="time-up">
+        <p role="alert" className="border-b border-red-700 bg-red-600 px-4 py-1.5 text-sm font-semibold text-white" data-testid="time-up">
           {L.timeUpNote}
         </p>
       ) : null}
@@ -1120,7 +1120,7 @@ function SaveIndicator({
     );
   } else if (dirty) {
     content = (
-      <span className="inline-flex items-center gap-1 text-amber-700">
+      <span className="inline-flex items-center gap-1 font-medium text-red-700">
         <AlertTriangle className="size-4" aria-hidden />
         {L.unsaved}
       </span>
@@ -1281,13 +1281,13 @@ function FinishDialog(props: {
         ) : null}
         <div className="mt-4 space-y-2 text-sm">
           {checklist.unanswered.length > 0 ? (
-            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-unanswered">
+            <p className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-unanswered">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{t(L.finishUnanswered, { n: checklist.unanswered.length, list: list(checklist.unanswered) })}</span>
             </p>
           ) : null}
           {checklist.notSubmitted.length > 0 ? (
-            <p className="flex gap-2 rounded-md bg-amber-50 p-2 text-amber-900" data-testid="finish-not-submitted">
+            <p className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-not-submitted">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{t(L.finishNotSubmitted, { n: checklist.notSubmitted.length, list: list(checklist.notSubmitted) })}</span>
             </p>
@@ -1300,7 +1300,7 @@ function FinishDialog(props: {
           ) : null}
           <p className="text-slate-700">{L.finishWarning}</p>
           {props.error ? (
-            <p role="alert" className="flex gap-2 rounded-md bg-red-50 p-2 text-red-800" data-testid="finish-error">
+            <p role="alert" className="flex gap-2 rounded-md border border-red-300 bg-red-50 p-2 font-medium text-red-800" data-testid="finish-error">
               <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>{props.errors[props.error] ?? props.errors.server}</span>
             </p>

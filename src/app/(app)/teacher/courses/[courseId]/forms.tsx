@@ -30,7 +30,7 @@ export function EnrollByIdForm({
         <Alert tone="success">
           {t(labels.added, { n: Number(state.info?.enrolled ?? 0) })}
           {unknown.length > 0 ? (
-            <span className="mt-1 block text-amber-900">
+            <span className="mt-1 block font-medium text-red-700">
               {labels.unknown} <span className="font-mono">{unknown.join(", ")}</span>
             </span>
           ) : null}

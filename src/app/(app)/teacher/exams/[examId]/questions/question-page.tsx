@@ -281,7 +281,7 @@ export async function QuestionPage({
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-amber-700">{dict.testCases.none}</p>
+              <p className="text-sm font-medium text-red-700">{dict.testCases.none}</p>
             )}
             {!isLocked ? (
               <div className="rounded-md border border-dashed border-slate-300 p-4">

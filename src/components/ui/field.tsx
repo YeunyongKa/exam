@@ -23,7 +23,7 @@ export function Field({
       </label>
       {children}
       {error ? (
-        <p id={`${htmlFor}-error`} className="text-xs text-red-700">
+        <p id={`${htmlFor}-error`} className="text-xs font-medium text-red-700">
           {error}
         </p>
       ) : hint ? (
