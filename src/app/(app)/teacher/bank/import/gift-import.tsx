@@ -9,7 +9,7 @@ import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Alert } from "@/components/ui/alert";
-import { DifficultySelect } from "@/components/difficulty";
+import { DifficultyBadge, DifficultySelect } from "@/components/difficulty";
 import { FormAlerts, fieldError, useFormAction, type Messages } from "@/components/forms";
 import { CategoryPicker, type CategoryOption } from "../forms";
 
@@ -217,7 +217,10 @@ export function GiftImport({
                             <pre className="mt-1 max-h-20 overflow-hidden whitespace-pre-wrap text-xs text-slate-500">{q.excerpt}</pre>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-slate-600">{q.category ?? "—"}</td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {q.category ?? "—"}
+                          {q.difficulty ? <DifficultyBadge level={q.difficulty} labels={levelLabels} className="ml-1.5" /> : null}
+                        </td>
                         <td className="px-3 py-2">
                           <ul className="space-y-0.5 text-xs">
                             {q.reason ? (
