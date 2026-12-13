@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ClipboardList, FileSpreadsheet, Plus, Search } from "lucide-react";
+import { ArrowLeft, ClipboardList, Download, FileSpreadsheet, Plus, Search } from "lucide-react";
 import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/dictionaries";
 import { formatDateTime } from "@/lib/format";
 import { isUuid } from "@/lib/actions/helpers";
+import { loadCourseScores } from "@/lib/export/load-scores";
+import { buildScoreTable, formatScore, parseScoreQuery } from "@/lib/export/scores";
 import {
   deleteCourse,
   removeEnrollment,
@@ -15,14 +17,14 @@ import {
 } from "@/lib/actions/courses";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { buttonClass } from "@/components/ui/button";
 import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { CourseForm } from "../course-form";
 import { AssignTeacherForm, EnrollByIdForm, ResetPasswordForm } from "./forms";
 
-const TABS = ["exams", "students", "teachers", "settings"] as const;
+const TABS = ["exams", "students", "scores", "teachers", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function CoursePage({ params, searchParams }: PageProps<"/teacher/courses/[courseId]">) {
@@ -81,6 +83,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
 
       {tab === "exams" ? <ExamsTab courseId={courseId} /> : null}
       {tab === "students" ? <StudentsTab courseId={courseId} q={typeof sp.q === "string" ? sp.q : ""} /> : null}
+      {tab === "scores" ? <ScoresTab courseId={courseId} /> : null}
       {tab === "teachers" ? <TeachersTab courseId={courseId} isAdmin={user.role === "admin"} /> : null}
       {tab === "settings" ? (
         <div className="space-y-6">
@@ -291,6 +294,148 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
           ) : (
             <p className="px-5 py-6 text-sm text-slate-500">{dict.students.none}</p>
           )}
+        </Card>
+      </div>
+    );
+  }
+
+  async function ScoresTab({ courseId }: { courseId: string }) {
+    const L = dict.scoreExport;
+    const query = parseScoreQuery(sp);
+    const data = await loadCourseScores(supabase, courseId, query.examIds);
+    if (!data) notFound();
+    const table = buildScoreTable(data.exams, data.students, query.options);
+    const chosen = new Set(data.exams.map((e) => e.id));
+    const qs = new URLSearchParams();
+    qs.set("chosen", "1");
+    for (const e of data.exams) qs.append("exam", e.id);
+    if (query.options.scaleTo !== null) qs.set("scale", String(query.options.scaleTo));
+    if (query.options.omitAbsent) qs.set("absent", "omit");
+    const download = (format: "reg" | "xlsx") => `/api/teacher/courses/${courseId}/scores?format=${format}&${qs}`;
+    const ready = data.exams.length > 0 && table.rows.length > 0;
+
+    return (
+      <div className="space-y-6">
+        <Card>
+          <CardHeader title={L.title} />
+          <form className="space-y-4 p-5" data-testid="score-export-form">
+            <p className="text-sm text-slate-700">{L.intro}</p>
+            <input type="hidden" name="tab" value="scores" />
+            <input type="hidden" name="chosen" value="1" />
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1 text-sm font-medium">{L.exams}</legend>
+              {data.allExams.length === 0 ? <p className="text-sm text-slate-500">{L.noExams}</p> : null}
+              {data.allExams.map((e) => (
+                <label key={e.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="exam" value={e.id} defaultChecked={chosen.has(e.id)} className="size-4" />
+                  <span>
+                    {e.title} <span className="text-slate-500">{t(L.outOf, { max: formatScore(e.maxScore) })}</span>
+                  </span>
+                  {e.status === "draft" ? <Badge tone="slate">{L.draft}</Badge> : null}
+                </label>
+              ))}
+            </fieldset>
+            <div className="max-w-xs">
+              <Field label={L.scaleTo} htmlFor="scale" hint={L.scaleHint}>
+                <Input
+                  id="scale"
+                  name="scale"
+                  type="number"
+                  min="0.01"
+                  max="1000"
+                  step="0.01"
+                  inputMode="decimal"
+                  defaultValue={query.options.scaleTo ?? ""}
+                />
+              </Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="absent" value="omit" defaultChecked={query.options.omitAbsent} className="size-4" />
+              {L.omitAbsent}
+            </label>
+            <button type="submit" className={buttonClass("secondary")}>
+              {L.apply}
+            </button>
+          </form>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title={
+              data.exams.length === 0
+                ? L.noneChosen
+                : t(L.summary, { n: table.rows.length, max: formatScore(table.maxTotal) })
+            }
+            action={
+              ready ? (
+                <div className="flex flex-wrap gap-2">
+                  <a href={download("reg")} className={buttonClass("primary", "!py-1.5")} data-testid="download-reg">
+                    <Download className="size-4" aria-hidden />
+                    {L.downloadReg}
+                  </a>
+                  <a href={download("xlsx")} className={buttonClass("secondary", "!py-1.5")} data-testid="download-xlsx">
+                    <FileSpreadsheet className="size-4" aria-hidden />
+                    {L.downloadXlsx}
+                  </a>
+                </div>
+              ) : null
+            }
+          />
+          {data.ungraded > 0 ? (
+            <p className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700" role="alert">
+              {t(L.ungraded, { n: data.ungraded })}
+            </p>
+          ) : null}
+          {data.exams.length > 0 && table.rows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" data-testid="score-table">
+                <thead className="bg-slate-50 text-left text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">{L.colNo}</th>
+                    <th className="px-4 py-2 font-medium">{L.colStudentId}</th>
+                    <th className="px-4 py-2 font-medium">{L.colName}</th>
+                    {table.exams.map((e) => (
+                      <th key={e.id} className="px-4 py-2 text-right font-medium">
+                        {e.title}
+                        <span className="block font-normal text-slate-400">/{formatScore(e.maxScore)}</span>
+                      </th>
+                    ))}
+                    <th className="px-4 py-2 text-right font-medium">
+                      {L.colTotal}
+                      <span className="block font-normal text-slate-400">/{formatScore(table.maxTotal)}</span>
+                    </th>
+                    {table.scaleTo !== null ? (
+                      <th className="px-4 py-2 text-right font-medium">
+                        {L.colReg}
+                        <span className="block font-normal text-slate-400">/{formatScore(table.scaleTo)}</span>
+                      </th>
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {table.rows.map((r) => (
+                    <tr key={r.studentId} data-testid="score-row">
+                      <td className="px-4 py-2 text-slate-500">{r.no}</td>
+                      <td className="px-4 py-2 font-mono">{r.studentId}</td>
+                      <td className="px-4 py-2">{r.fullName}</td>
+                      {r.scores.map((x, i) => (
+                        <td key={table.exams[i].id} className={`px-4 py-2 text-right ${x === null ? "text-red-700" : ""}`}>
+                          {x === null ? L.absentCell : formatScore(x)}
+                        </td>
+                      ))}
+                      <td className="px-4 py-2 text-right font-medium">{formatScore(r.total)}</td>
+                      {table.scaleTo !== null ? (
+                        <td className="px-4 py-2 text-right font-semibold">{formatScore(r.score)}</td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="px-5 py-3 text-xs text-slate-500">{L.absentNote}</p>
+            </div>
+          ) : data.exams.length > 0 ? (
+            <p className="px-5 py-6 text-sm text-slate-500">{L.noStudents}</p>
+          ) : null}
         </Card>
       </div>
     );
