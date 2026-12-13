@@ -193,7 +193,13 @@ export default async function BankPage({ searchParams }: PageProps<"/teacher/ban
                 </Link>
               ) : null}
             </form>
-            {items && items.length > 0 ? <BankLevelForm formId="bank-level" labels={dict.randomize} errors={dict.errors} /> : null}
+            {categories.length > 0 ? <BankLevelForm
+                formId="bank-level"
+                labels={dict.randomize}
+                errors={dict.errors}
+                categories={categories.map((c) => ({ id: c.id, name: c.name }))}
+                moveLabels={{ moveTo: L.moveTo, moveButton: L.moveButton, moved: L.moved }}
+              /> : null}
             {items && items.length > 0 ? (
               <ol className="divide-y divide-slate-100">
                 {items.map((it, i) => (

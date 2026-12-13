@@ -178,6 +178,27 @@ export async function saveBankDetails(_prev: FormState, formData: FormData): Pro
   return { ok: true, nonce: Date.now() };
 }
 
+/** Moves the ticked bank questions to another category. */
+export async function moveBankItems(_prev: FormState, formData: FormData): Promise<FormState> {
+  const g = await staffGuard();
+  if ("error" in g) return { error: g.error };
+  const ids = [...new Set(formData.getAll("itemId").map(String).filter(isUuid))];
+  if (ids.length === 0) return { error: "bank_nothing_selected" };
+  if (ids.length > 500) return { error: "bank_too_many" };
+  const categoryId = formData.get("categoryId");
+  if (!isUuid(categoryId)) return { error: "bank_pick_target" };
+  const supabase = await createClient();
+  // RLS: the questions and the new category must both be ones the teacher can use.
+  const { data, error } = await supabase
+    .from("question_bank_items")
+    .update({ category_id: categoryId })
+    .in("id", ids)
+    .select("id");
+  if (error) return dbErrorState(error, "bank.move");
+  revalidatePath("/teacher/bank", "layout");
+  return { ok: true, nonce: Date.now(), info: { updated: data?.length ?? 0 } };
+}
+
 export async function deleteBankItem(_prev: FormState, formData: FormData): Promise<FormState> {
   const g = await staffGuard();
   if ("error" in g) return { error: g.error };

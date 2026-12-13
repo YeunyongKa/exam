@@ -1,7 +1,10 @@
 "use client";
 
-import { Dices, Save, Tags } from "lucide-react";
+import { startTransition, useActionState } from "react";
+import { Dices, FolderInput, Save, Tags } from "lucide-react";
 import { addBankGroupToExam, saveQuestionOrder, setBankDifficulty, updateGroupCount } from "@/lib/actions/randomize";
+import { moveBankItems } from "@/lib/actions/bank";
+import type { FormState } from "@/lib/actions/helpers";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { DIFFICULTIES, QUESTION_ORDERS, type QuestionOrder } from "@/lib/exam/randomize";
 import { Button } from "@/components/ui/button";
@@ -180,12 +183,41 @@ export function AddGroupForm({
   );
 }
 
+type MoveLabels = { moveTo: string; moveButton: string; moved: string };
+
+/** Either button of the bank toolbar: set the level, or move to a category. */
+async function bankBulk(prev: FormState, formData: FormData): Promise<FormState> {
+  const op = formData.get("op");
+  const r = op === "move" ? await moveBankItems(prev, formData) : await setBankDifficulty(prev, formData);
+  return { ...r, info: { ...r.info, op: String(op ?? "level") } };
+}
+
 /**
- * Bank list: set the difficulty of the ticked questions. The checkboxes in
- * the list belong to this form through their `form` attribute.
+ * Bank list: set the difficulty of the ticked questions, or move them to
+ * another category. The checkboxes in the list belong to this form through
+ * their `form` attribute.
  */
-export function BankLevelForm({ formId, labels, errors }: { formId: string; labels: Labels; errors: Messages }) {
-  const { state, onSubmit, pending } = useFormAction(setBankDifficulty);
+export function BankLevelForm({
+  formId,
+  labels,
+  errors,
+  categories = [],
+  moveLabels,
+}: {
+  formId: string;
+  labels: Labels;
+  errors: Messages;
+  categories?: { id: string; name: string }[];
+  moveLabels?: MoveLabels;
+}) {
+  const [state, dispatch, pending] = useActionState<FormState, FormData>(bankBulk, {});
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const fd = new FormData(e.currentTarget, submitter);
+    startTransition(() => dispatch(fd));
+  };
+  const moved = state.info?.op === "move";
   return (
     <form id={formId} onSubmit={onSubmit} className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3" noValidate>
       <label className="flex items-center gap-2 text-sm text-slate-700">
@@ -215,13 +247,37 @@ export function BankLevelForm({ formId, labels, errors }: { formId: string; labe
         ))}
         <option value="">{labels.noLevel}</option>
       </Select>
-      <Button type="submit" variant="secondary" disabled={pending} className="!py-1.5" data-testid="bank-set-level">
+      <Button type="submit" name="op" value="level" variant="secondary" disabled={pending} className="!py-1.5" data-testid="bank-set-level">
         <Tags className="size-4" aria-hidden />
         {labels.setLevelButton}
       </Button>
+      {moveLabels && categories.length > 1 ? (
+        <>
+          <span className="text-sm text-slate-500">·</span>
+          <span className="flex items-center gap-2">
+          <label htmlFor={`${formId}-category`} className="text-sm text-slate-700">
+            {moveLabels.moveTo}
+          </label>
+          <Select id={`${formId}-category`} name="categoryId" defaultValue="" className="!w-auto max-w-64">
+            <option value="" disabled>
+              —
+            </option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" name="op" value="move" variant="secondary" disabled={pending} className="!py-1.5" data-testid="bank-move">
+            <FolderInput className="size-4" aria-hidden />
+            {moveLabels.moveButton}
+          </Button>
+          </span>
+        </>
+      ) : null}
       {state.ok ? (
         <span role="status" className="text-sm font-medium text-emerald-700">
-          {t(labels.levelUpdated, { n: Number(state.info?.updated ?? 0) })}
+          {t(moved && moveLabels ? moveLabels.moved : labels.levelUpdated, { n: Number(state.info?.updated ?? 0) })}
         </span>
       ) : null}
       {state.error ? (
