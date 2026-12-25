@@ -457,14 +457,14 @@ isOneToOne: true
                   ]
                 },"question_bank_categories": {
                   Row: {
-                    "course_id": string | null,"created_at": string,"id": string,"name": string,"owner_id": string,"updated_at": string
+                    "course_id": string | null,"created_at": string,"id": string,"name": string,"owner_id": string,"parent_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name": string,"owner_id": string,"updated_at"?: string
+                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name": string,"owner_id": string,"parent_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"updated_at"?: string
+                    "course_id"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"owner_id"?: string,"parent_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -478,6 +478,12 @@ isOneToOne: false
       columns: ["owner_id"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "question_bank_categories_parent_id_fkey"
+      columns: ["parent_id"]
+isOneToOne: false
+      referencedRelation: "question_bank_categories"
       referencedColumns: ["id"]
     }
                   ]

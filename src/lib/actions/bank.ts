@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/types/database";
 import { parseGift, GIFT_MAX_TEXT } from "@/lib/bank/gift";
 import { parseTags, MAX_CATEGORY_NAME } from "@/lib/bank/tags";
+import { MAX_FOLDER_DEPTH, splitPath, subtreeIds } from "@/lib/bank/tree";
 import { buildLogicQuestion, isLogicType, type LogicType } from "@/lib/exam/logic";
 import { parseLogicQuestionForm } from "@/lib/exam/logic-form";
 import { isDifficulty, parseDifficulty } from "@/lib/exam/randomize";
@@ -13,27 +14,62 @@ import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./he
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-function cleanName(raw: string): string {
-  return raw
-    .split("/")
-    .map((p) => p.trim().replace(/\s+/g, " "))
-    .filter(Boolean)
-    .join("/")
-    .slice(0, MAX_CATEGORY_NAME);
+type OwnFolder = { id: string; name: string; parent_id: string | null; course_id: string | null };
+
+async function ownFolders(supabase: Supabase, userId: string) {
+  return supabase.from("question_bank_categories").select("id, name, parent_id, course_id").eq("owner_id", userId);
 }
 
-/** The caller's own category with this name (any case), created when missing. */
-async function ownCategory(supabase: Supabase, userId: string, rawName: string): Promise<{ id: string } | { error: FormState }> {
-  const name = cleanName(rawName);
-  if (!name) return { error: { error: "bank_no_category" } };
-  const { data: mine, error } = await supabase.from("question_bank_categories").select("id, name").eq("owner_id", userId);
+/**
+ * The caller's own folder at this path ("MIS/บทที่ 2"), below `parentId` (or
+ * at the top), creating the missing folders on the way. A new folder is shared
+ * like the folder above it; a new top folder with `courseId`.
+ */
+async function ensureFolderPath(
+  supabase: Supabase,
+  userId: string,
+  rawPath: string,
+  { parentId = null, courseId = null }: { parentId?: string | null; courseId?: string | null } = {},
+): Promise<{ id: string; created: boolean } | { error: FormState }> {
+  const parts = splitPath(rawPath, MAX_CATEGORY_NAME);
+  if (parts.length === 0) return { error: { error: "bank_no_category" } };
+  const { data, error } = await ownFolders(supabase, userId);
   if (error) return { error: dbErrorState(error, "bank.categories") };
-  const found = (mine ?? []).find((c) => c.name.toLowerCase() === name.toLowerCase());
-  if (found) return { id: found.id };
-  const id = crypto.randomUUID();
-  const { error: e } = await supabase.from("question_bank_categories").insert({ id, owner_id: userId, name });
-  if (e) return { error: dbErrorState(e, "bank.category_create") };
-  return { id };
+  const mine: OwnFolder[] = data ?? [];
+  let parent: OwnFolder | null = null;
+  if (parentId) {
+    parent = mine.find((c) => c.id === parentId) ?? null;
+    if (!parent) return { error: { error: "forbidden" } };
+  }
+  let created = false;
+  for (const part of parts) {
+    const found = mine.find(
+      (c) => c.parent_id === (parent?.id ?? null) && c.name.toLowerCase() === part.toLowerCase(),
+    );
+    if (found) {
+      parent = found;
+      created = false;
+      continue;
+    }
+    const row: OwnFolder = {
+      id: crypto.randomUUID(),
+      name: part,
+      parent_id: parent?.id ?? null,
+      course_id: parent ? parent.course_id : courseId,
+    };
+    const { error: e } = await supabase.from("question_bank_categories").insert({ ...row, owner_id: userId });
+    if (e) return { error: dbErrorState(e, "bank.category_create") };
+    mine.push(row);
+    parent = row;
+    created = true;
+  }
+  return { id: parent!.id, created };
+}
+
+/** The caller's own folder at this path (any case), created when missing. */
+async function ownCategory(supabase: Supabase, userId: string, rawPath: string) {
+  const r = await ensureFolderPath(supabase, userId, rawPath);
+  return "error" in r ? r : { id: r.id };
 }
 
 /** A category picked from the list, or a new one typed next to it. */
@@ -47,60 +83,114 @@ async function pickedCategory(supabase: Supabase, userId: string, formData: Form
 
 const courseOrNull = (v: FormDataEntryValue | null) => (isUuid(v) ? v : null);
 
+/** Levels from `id` down to its deepest sub-folder (1 = no sub-folders). */
+function subtreeHeight(rows: { id: string; parent_id: string | null }[], id: string): number {
+  const kids = rows.filter((r) => r.parent_id === id);
+  return 1 + Math.max(0, ...kids.map((k) => subtreeHeight(rows, k.id)));
+}
+
+function depthOf(rows: { id: string; parent_id: string | null }[], id: string | null): number {
+  let d = 0;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (let cur = id; cur && d <= MAX_FOLDER_DEPTH; cur = byId.get(cur)?.parent_id ?? null) d++;
+  return d;
+}
+
+const asTree = (rows: OwnFolder[]) => rows.map((r) => ({ id: r.id, parentId: r.parent_id }));
+
 // -----------------------------------------------------------------------------
-// Categories
+// Categories (folders and sub-folders)
 // -----------------------------------------------------------------------------
+/** New folder: at the top, or inside `parentId`. "A/B" makes A and B inside it. */
 export async function createCategory(_prev: FormState, formData: FormData): Promise<FormState> {
   const g = await staffGuard();
   if ("error" in g) return { error: g.error };
-  const name = cleanName(formText(formData, "name"));
-  if (!name) return { fields: { name: "required" } };
+  const raw = formText(formData, "name");
+  if (splitPath(raw).length === 0) return { fields: { name: "required" } };
+  const parent = formData.get("parentId");
+  const parentId = isUuid(parent) ? parent : null;
   const supabase = await createClient();
-  const id = crypto.randomUUID();
-  const { error } = await supabase
-    .from("question_bank_categories")
-    .insert({ id, owner_id: g.user.id, name, course_id: courseOrNull(formData.get("courseId")) });
-  if (error) return dbErrorState(error, "bank.category_create");
-  revalidatePath("/teacher/bank");
-  redirect(`/teacher/bank?c=${id}`);
+  const r = await ensureFolderPath(supabase, g.user.id, raw, {
+    parentId,
+    courseId: courseOrNull(formData.get("courseId")),
+  });
+  if ("error" in r) return r.error;
+  if (!r.created) return { fields: { name: "bank_folder_exists" } };
+  revalidatePath("/teacher/bank", "layout");
+  redirect(`/teacher/bank?c=${r.id}`);
 }
 
+/** Name, place (folder above) and sharing of a folder; sharing applies to its sub-folders too. */
 export async function updateCategory(_prev: FormState, formData: FormData): Promise<FormState> {
   const g = await staffGuard();
   if ("error" in g) return { error: g.error };
   const id = formData.get("categoryId");
   if (!isUuid(id)) return { error: "forbidden" };
-  const name = cleanName(formText(formData, "name"));
+  const raw = formText(formData, "name");
+  if (raw.includes("/")) return { fields: { name: "bank_folder_slash" } };
+  const name = splitPath(raw, MAX_CATEGORY_NAME)[0];
   if (!name) return { fields: { name: "required" } };
+  const parent = formData.get("parentId");
+  const parentId = isUuid(parent) ? parent : null;
+  const courseId = courseOrNull(formData.get("courseId"));
+
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data: mine, error: e } = await ownFolders(supabase, g.user.id);
+  if (e) return dbErrorState(e, "bank.categories");
+  const rows = mine ?? [];
+  const self = rows.find((r) => r.id === id);
+  if (!self) return { error: "forbidden" };
+  const subtree = subtreeIds(asTree(rows), id);
+  if (parentId) {
+    if (subtree.includes(parentId)) return { fields: { parentId: "bank_folder_cycle" } };
+    if (!rows.some((r) => r.id === parentId)) return { error: "forbidden" };
+    if (depthOf(rows, parentId) + subtreeHeight(rows, id) > MAX_FOLDER_DEPTH) {
+      return { fields: { parentId: "bank_folder_depth" } };
+    }
+  }
+
+  const { error } = await supabase
     .from("question_bank_categories")
-    .update({ name, course_id: courseOrNull(formData.get("courseId")) })
-    .eq("id", id)
-    .select("id");
+    .update({ name, parent_id: parentId, course_id: courseId })
+    .eq("id", id);
   if (error) return dbErrorState(error, "bank.category_update");
-  if (!data?.length) return { error: "forbidden" };
-  revalidatePath("/teacher/bank");
+  const below = subtree.filter((x) => x !== id);
+  if (below.length > 0) {
+    const { error: e2 } = await supabase
+      .from("question_bank_categories")
+      .update({ course_id: courseId })
+      .in("id", below);
+    if (e2) return dbErrorState(e2, "bank.category_update");
+  }
+  revalidatePath("/teacher/bank", "layout");
   return { ok: true, nonce: Date.now() };
 }
 
+/** Deletes a folder with its sub-folders, only when none of them holds a question. */
 export async function deleteCategory(_prev: FormState, formData: FormData): Promise<FormState> {
   const g = await staffGuard();
   if ("error" in g) return { error: g.error };
   const id = formData.get("categoryId");
   if (!isUuid(id)) return { error: "forbidden" };
   const supabase = await createClient();
-  // Never delete questions by accident: the category must be empty.
+  const { data: mine, error: e } = await ownFolders(supabase, g.user.id);
+  if (e) return dbErrorState(e, "bank.categories");
+  const rows = mine ?? [];
+  const self = rows.find((r) => r.id === id);
+  if (!self) return { error: "forbidden" };
+  const subtree = subtreeIds(asTree(rows), id);
+  // Never delete questions by accident: every folder in it must be empty.
   const { count } = await supabase
     .from("question_bank_items")
     .select("id", { count: "exact", head: true })
-    .eq("category_id", id);
+    .in("category_id", subtree);
   if ((count ?? 0) > 0) return { error: "bank_category_not_empty" };
-  const { data, error } = await supabase.from("question_bank_categories").delete().eq("id", id).select("id");
+  // One statement, so the folders below go together with this one.
+  const { data, error } = await supabase.from("question_bank_categories").delete().in("id", subtree).select("id");
   if (error) return dbErrorState(error, "bank.category_delete");
   if (!data?.length) return { error: "forbidden" };
-  revalidatePath("/teacher/bank");
-  redirect("/teacher/bank");
+  revalidatePath("/teacher/bank", "layout");
+  redirect(self.parent_id ? `/teacher/bank?c=${self.parent_id}` : "/teacher/bank");
 }
 
 // -----------------------------------------------------------------------------

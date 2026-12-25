@@ -206,4 +206,51 @@ describe.skipIf(!hasDb())("question bank (database)", () => {
     const bad = await coTeacher.rpc("save_questions_to_bank", { p_question_ids: qs!.map((q) => q.id), p_category_id: privateCat });
     expect(bad.error?.message).toContain("BANK_FORBIDDEN");
   });
+
+  it("folders: sub-folders of one owner, unique per level, no loops, deleted together", async () => {
+    const course = crypto.randomUUID();
+    const ch1 = crypto.randomUUID();
+    const deep = crypto.randomUUID();
+    const r = await owner.from("question_bank_categories").insert([
+      { id: course, owner_id: ids.owner, name: `MIS${run}` },
+      { id: ch1, owner_id: ids.owner, name: "บทที่ 1", parent_id: course },
+      { id: deep, owner_id: ids.owner, name: "ง่าย", parent_id: ch1 },
+    ]);
+    expect(r.error).toBeNull();
+    // The same name is fine in another folder, not twice in one folder (any case).
+    expect((await owner.from("question_bank_categories").insert({ owner_id: ids.owner, name: "ง่าย", parent_id: course })).error).toBeNull();
+    const dup = await owner.from("question_bank_categories").insert({ owner_id: ids.owner, name: "บทที่ 1", parent_id: course });
+    expect(dup.error?.message).toContain("sibling_name_key");
+    // A name never holds "/" any more.
+    const slash = await owner.from("question_bank_categories").insert({ owner_id: ids.owner, name: "a/b" });
+    expect(slash.error?.message).toContain("name_no_slash");
+    // Not inside itself or its own sub-folder.
+    const loop = await owner.from("question_bank_categories").update({ parent_id: deep }).eq("id", course);
+    expect(loop.error?.message).toContain("BANK_FOLDER_CYCLE");
+    // Not inside someone else's folder, even a shared one.
+    const other = await coTeacher.from("question_bank_categories").insert({ owner_id: ids.co, name: "x", parent_id: sharedCat });
+    expect(other.error).not.toBeNull();
+    // At most 10 levels.
+    let parent = deep;
+    let depthError = "";
+    for (let level = 4; level <= 11; level++) {
+      const id = crypto.randomUUID();
+      const e = await owner.from("question_bank_categories").insert({ id, owner_id: ids.owner, name: `L${level}`, parent_id: parent });
+      if (e.error) {
+        depthError = `${level}:${e.error.message}`;
+        break;
+      }
+      parent = id;
+    }
+    expect(depthError).toBe("11:BANK_FOLDER_DEPTH");
+    // A folder with sub-folders cannot go alone; with them in one statement it can.
+    expect((await owner.from("question_bank_categories").delete().eq("id", ch1)).error).not.toBeNull();
+    const { data: all } = await owner.from("question_bank_categories").select("id, parent_id").eq("owner_id", ids.owner);
+    const { subtreeIds } = await import("@/lib/bank/tree");
+    const tree = subtreeIds((all ?? []).map((c) => ({ id: c.id, parentId: c.parent_id })), course);
+    expect(tree.length).toBe(11);
+    const gone = await owner.from("question_bank_categories").delete().in("id", tree).select("id");
+    expect(gone.error).toBeNull();
+    expect(gone.data).toHaveLength(11);
+  });
 });
