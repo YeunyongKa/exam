@@ -113,6 +113,12 @@ export function availableStatusActions(status: ExamStatus): ExamStatusAction[] {
   );
 }
 
+/** Title typed to confirm a deletion; same rule as delete_archived_examination. */
+export function sameExamTitle(typed: string, title: string): boolean {
+  const clean = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim();
+  return clean(typed) === clean(title);
+}
+
 // Questions ---------------------------------------------------------------
 export const SCORING_MODES = ["partial", "all_or_nothing"] as const;
 export const COMPARISON_MODES = ["trim_trailing", "exact", "ignore_whitespace"] as const;

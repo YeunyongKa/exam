@@ -17,6 +17,7 @@ import { buttonClass } from "@/components/ui/button";
 import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { ExamForm } from "../exam-form";
+import { DeleteArchivedExamForm } from "./delete-archived-form";
 import { DuplicateExamForm } from "./duplicate-form";
 import { SebSettingsForm } from "./seb-settings-form";
 import { SaveToBankForm } from "@/app/(app)/teacher/bank/forms";
@@ -58,11 +59,15 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .eq("examination_id", examId)
     .maybeSingle();
 
-  const [{ data: languages }, { data: problems }, { data: locked }, bank] = await Promise.all([
+  const [{ data: languages }, { data: problems }, { data: locked }, bank, { count: startedCount }] = await Promise.all([
     supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
     supabase.rpc("examination_publish_problems", { p_examination_id: examId }),
     supabase.rpc("examination_is_locked", { p_examination_id: examId }),
     loadBankCategories(supabase, user.id),
+    supabase
+      .from("examination_sessions")
+      .select("id", { count: "exact", head: true })
+      .eq("examination_id", examId),
   ]);
 
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
@@ -436,6 +441,25 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
               label={dict.exams.delete}
               variant="danger"
               confirm={confirm}
+              errors={dict.errors}
+            />
+          </div>
+        </Card>
+      ) : null}
+
+      {exam.status === "archived" ? (
+        <Card>
+          <CardHeader title={dict.exams.deleteForever} />
+          <div className="p-5">
+            <DeleteArchivedExamForm
+              examId={examId}
+              title={exam.title}
+              startedText={
+                startedCount === 0
+                  ? dict.exams.deleteForeverNobody
+                  : t(dict.exams.deleteForeverStarted, { n: startedCount ?? "?" })
+              }
+              labels={dict.exams}
               errors={dict.errors}
             />
           </div>

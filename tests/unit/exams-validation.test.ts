@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableStatusActions,
+  sameExamTitle,
   examFormValues,
   examSchema,
   questionFormValues,
@@ -130,5 +131,13 @@ describe("availableStatusActions", () => {
     expect(availableStatusActions("published")).toEqual(["unpublish", "close"]);
     expect(availableStatusActions("closed")).toEqual(["publish", "archive"]);
     expect(availableStatusActions("archived")).toEqual(["restore"]);
+  });
+});
+
+describe("sameExamTitle", () => {
+  it("ignores spacing only", () => {
+    expect(sameExamTitle(" Exam  1 ", "Exam 1")).toBe(true);
+    expect(sameExamTitle("exam 1", "Exam 1")).toBe(false);
+    expect(sameExamTitle("", "Exam 1")).toBe(false);
   });
 });

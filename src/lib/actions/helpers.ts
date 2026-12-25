@@ -36,6 +36,8 @@ export function dbErrorKey(error: DbError): string {
   if (msg.includes("EXAM_HAS_SESSIONS")) return "exam_has_sessions";
   if (msg.includes("EXAM_NOT_PUBLISHABLE")) return "exam_not_publishable";
   if (msg.includes("EXAM_INVALID_TRANSITION")) return "exam_invalid_transition";
+  if (msg.includes("EXAM_NOT_ARCHIVED")) return "exam_not_archived";
+  if (msg.includes("EXAM_TITLE_MISMATCH")) return "exam_title_mismatch";
   if (msg.includes("EXAM_COURSE_IMMUTABLE")) return "forbidden";
   if (msg.includes("BANK_FORBIDDEN")) return "forbidden";
   if (msg.includes("BANK_TOO_MANY")) return "bank_too_many";

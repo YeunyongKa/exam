@@ -714,6 +714,9 @@ isOneToOne: false
 "draw_bank_items_to_exam":
 { Args: { "p_category_ids": (string)[],"p_count": number,"p_difficulty"?: string,"p_examination_id": string,"p_tag"?: string,"p_types"?: (Database["public"]['Enums']["question_type"])[] }; Returns: number
                            },
+"delete_archived_examination":
+{ Args: { "p_confirm_title": string,"p_examination_id": string }; Returns: string
+                           },
 "duplicate_examination":
 { Args: { "p_course_id"?: string,"p_examination_id": string,"p_title": string }; Returns: string
                            },

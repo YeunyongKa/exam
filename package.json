@@ -29,6 +29,7 @@
     "test:e2e:time-extension": "node tests/e2e/time-extension.mjs",
     "test:e2e:general": "node tests/e2e/general.mjs",
     "test:e2e:randomize": "node tests/e2e/randomize.mjs",
+    "test:e2e:delete-exam": "node tests/e2e/delete-exam.mjs",
     "loadtest": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.loadtest --import tsx scripts/load-test.ts"
   },
   "dependencies": {
