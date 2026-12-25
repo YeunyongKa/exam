@@ -153,6 +153,24 @@ export async function deleteExam(_prev: FormState, formData: FormData): Promise<
   redirect(`/teacher/courses/${data[0].course_id}`);
 }
 
+/** Deletes an archived examination with all student work. Cannot be undone. */
+export async function deleteArchivedExam(_prev: FormState, formData: FormData): Promise<FormState> {
+  const g = await staffGuard();
+  if ("error" in g) return { error: g.error };
+  const examId = formData.get("examId");
+  if (!isUuid(examId)) return { error: "forbidden" };
+
+  // The database checks the teacher, the archived status and the typed title.
+  const supabase = await createClient();
+  const { data: courseId, error } = await supabase.rpc("delete_archived_examination", {
+    p_examination_id: examId,
+    p_confirm_title: formText(formData, "confirmTitle"),
+  });
+  if (error || !courseId) return dbErrorState(error, "exams.deleteArchived");
+  revalidatePath(`/teacher/courses/${courseId}`);
+  redirect(`/teacher/courses/${courseId}`);
+}
+
 export async function duplicateExam(_prev: FormState, formData: FormData): Promise<FormState> {
   const g = await staffGuard();
   if ("error" in g) return { error: g.error };
