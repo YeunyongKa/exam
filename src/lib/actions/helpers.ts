@@ -42,6 +42,11 @@ export function dbErrorKey(error: DbError): string {
   if (msg.includes("BANK_COUNT_RANGE")) return "bank_count_range";
   if (msg.includes("BANK_POOL_TOO_SMALL")) return "bank_pool_too_small";
   if (msg.includes("GROUP_OTHER_EXAM")) return "forbidden";
+  if (msg.includes("BANK_FOLDER_PARENT")) return "forbidden";
+  if (msg.includes("BANK_FOLDER_CYCLE")) return "bank_folder_cycle";
+  if (msg.includes("BANK_FOLDER_DEPTH")) return "bank_folder_depth";
+  if (msg.includes("question_bank_categories_sibling_name_key")) return "bank_folder_exists";
+  if (msg.includes("question_bank_categories_name_no_slash")) return "bank_folder_slash";
   if (/not a teacher/i.test(msg)) return "not_a_teacher";
   if (/not a student/i.test(msg)) return "not_a_student";
   switch (error?.code) {

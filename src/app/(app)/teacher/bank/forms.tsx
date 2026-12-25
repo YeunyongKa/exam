@@ -24,41 +24,70 @@ export type CategoryOption = { id: string; name: string; count?: number };
 type BankLabels = Dictionary["bank"];
 type LevelLabels = Dictionary["randomize"];
 
-/** New category, or the settings of one (name, sharing). */
+/**
+ * A new top category, a new sub-category inside `parent`, or the settings of
+ * one (its own name, the category it sits in, sharing).
+ */
 export function CategoryForm({
   category,
+  parent,
+  parents = [],
   courses,
   labels,
   errors,
 }: {
-  category?: { id: string; name: string; courseId: string | null };
+  category?: { id: string; leaf: string; parentId: string | null; courseId: string | null };
+  /** Create a sub-category in this category. */
+  parent?: { id: string; name: string };
+  /** Where the edited category can go (itself and its sub-categories left out). */
+  parents?: CategoryOption[];
   courses: CourseOption[];
   labels: BankLabels;
   errors: Messages;
 }) {
   const { state, onSubmit, pending } = useFormAction(category ? updateCategory : createCategory);
   const err = (k: string) => fieldError(state, errors, k);
-  const prefix = category ? "edit" : "new";
+  const prefix = category ? "edit" : parent ? "sub" : "new";
   return (
-    <form onSubmit={onSubmit} className="space-y-3" noValidate>
+    <form onSubmit={onSubmit} className="space-y-3" noValidate data-testid={`category-form-${prefix}`}>
       {category ? <input type="hidden" name="categoryId" value={category.id} /> : null}
+      {parent ? <input type="hidden" name="parentId" value={parent.id} /> : null}
       <FormAlerts state={state} errors={errors} success={labels.categorySaved} />
-      <Field label={labels.categoryName} htmlFor={`${prefix}-name`} error={err("name")} hint={labels.categoryNameHint}>
-        <Input id={`${prefix}-name`} name="name" defaultValue={category?.name} maxLength={300} required invalid={!!err("name")} />
+      <Field
+        label={parent ? labels.subfolderName : labels.categoryName}
+        htmlFor={`${prefix}-name`}
+        error={err("name")}
+        hint={category ? labels.folderNameHint : parent ? labels.subfolderHint : labels.categoryNameHint}
+      >
+        <Input id={`${prefix}-name`} name="name" defaultValue={category?.leaf} maxLength={300} required invalid={!!err("name")} />
       </Field>
-      <Field label={labels.shareWith} htmlFor={`${prefix}-course`}>
-        <Select id={`${prefix}-course`} name="courseId" defaultValue={category?.courseId ?? ""}>
-          <option value="">{labels.notShared}</option>
-          {courses.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {category ? (
+        <Field label={labels.parentFolder} htmlFor={`${prefix}-parent`} error={err("parentId")}>
+          <Select id={`${prefix}-parent`} name="parentId" defaultValue={category.parentId ?? ""}>
+            <option value="">{labels.topLevel}</option>
+            {parents.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {parent ? null : (
+        <Field label={labels.shareWith} htmlFor={`${prefix}-course`} hint={category ? labels.shareTreeHint : undefined}>
+          <Select id={`${prefix}-course`} name="courseId" defaultValue={category?.courseId ?? ""}>
+            <option value="">{labels.notShared}</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <Button type="submit" disabled={pending} className="!py-1.5">
         {category ? <Save className="size-4" aria-hidden /> : <FolderPlus className="size-4" aria-hidden />}
-        {category ? labels.save : labels.createCategory}
+        {category ? labels.save : parent ? labels.createSubfolder : labels.createCategory}
       </Button>
     </form>
   );
