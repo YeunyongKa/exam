@@ -153,14 +153,24 @@ export default async function BankPage({
                   data-testid="bank-category"
                   data-depth={c.depth}
                 >
-                  {c.courseId ? (
-                    <Users className="size-4 shrink-0" aria-hidden />
-                  ) : current && inCurrent.includes(c.id) ? (
+                  {current && inCurrent.includes(c.id) ? (
                     <FolderOpen className="size-4 shrink-0" aria-hidden />
                   ) : (
                     <Folder className="size-4 shrink-0" aria-hidden />
                   )}
-                  <span className="min-w-0 flex-1 break-words">{c.leaf}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {c.leaf}
+                    {c.courseId ? (
+                      <Users
+                        className="ml-1.5 inline size-3.5 align-[-2px] opacity-70"
+                        role="img"
+                        aria-label={t(L.shared, { course: c.courseLabel ?? "" })}
+                        data-testid="bank-category-shared"
+                      >
+                        <title>{t(L.shared, { course: c.courseLabel ?? "" })}</title>
+                      </Users>
+                    ) : null}
+                  </span>
                   <span className="text-xs tabular-nums opacity-80">
                     {total(c.id)}
                   </span>
