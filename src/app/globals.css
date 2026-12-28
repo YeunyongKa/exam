@@ -61,7 +61,7 @@ body {
   @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.85em];
 }
 .markdown pre {
-  @apply overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3;
+  @apply overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-normal;
 }
 .markdown pre code {
   @apply bg-transparent p-0;

@@ -402,7 +402,7 @@ export default async function BankPage({
                       </Link>
                       {it.description && it.description !== it.title ? (
                         <p className="line-clamp-2 text-sm text-slate-600">
-                          {it.description.replace(/\\_/g, "_")}
+                          {it.description.replace(/\\_/g, "_").replace(/^(```|~~~).*$/gm, "")}
                         </p>
                       ) : null}
                       <p className="mt-0.5 text-xs text-slate-500">
