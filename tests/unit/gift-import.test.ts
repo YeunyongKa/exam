@@ -205,3 +205,18 @@ D {T}`);
     expect(splitDifficulty("Ch1/ความยากจน")).toEqual({ category: "Ch1/ความยากจน", difficulty: null });
   });
 });
+
+describe("GIFT: program code in the question", () => {
+  it("Moodle HTML code becomes a code block with its indentation", () => {
+    const q = one(
+      "::PY::[html]<p>โค้ดต่อไปนี้แสดงผลลัพธ์ตามข้อใด</p><p>total \\= 0<br>for i in range(1, 11)\\:<br>&nbsp;&nbsp;&nbsp;&nbsp;if i \\=\\= 6\\:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;break<br>&nbsp;&nbsp;&nbsp;&nbsp;total +\\= i<br>print(total)</p>{=15 ~55 ~21}",
+    );
+    expect(q.description).toBe(
+      "โค้ดต่อไปนี้แสดงผลลัพธ์ตามข้อใด\n```\ntotal = 0\nfor i in range(1, 11):\n    if i == 6:\n        break\n    total += i\nprint(total)\n```",
+    );
+  });
+
+  it("an ordinary question is not changed", () => {
+    expect(one("::T::กำหนดให้ x \\= 5 ผลคูณ x กับ 2 คือ? {=10 ~7}").description).toBe("กำหนดให้ x = 5 ผลคูณ x กับ 2 คือ?");
+  });
+});

@@ -1,11 +1,14 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { fenceCode } from "@/lib/markdown/code-blocks";
 
 /**
  * Renders teacher-written Markdown (question descriptions, instructions).
  * Raw HTML in the text is shown as text, never rendered, and unsafe link
  * protocols (javascript:...) are removed by react-markdown. Images are the
  * question pictures served by /api/exam-image (or any https picture).
+ * Program code written as plain lines (e.g. imported from Moodle) is shown
+ * as a code block with its indentation (see fenceCode).
  */
 export function Markdown({ children, className = "" }: { children: string; className?: string }) {
   return (
@@ -26,7 +29,7 @@ export function Markdown({ children, className = "" }: { children: string; class
             ) : null,
         }}
       >
-        {children}
+        {fenceCode(children)}
       </ReactMarkdown>
     </div>
   );

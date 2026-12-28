@@ -17,6 +17,7 @@
  * items, partial credit on single-answer and short-answer questions (only
  * 100 % answers are kept), embedded Moodle files (@@PLUGINFILE@@).
  */
+import { fenceCode } from "@/lib/markdown/code-blocks";
 import { buildLogicQuestion, ESSAY_DEFAULT_LENGTH, type LogicAuthoring } from "@/lib/exam/logic";
 import type { Difficulty } from "@/lib/exam/randomize";
 
@@ -346,7 +347,8 @@ function parseQuestion(
   const inner = s.slice(open + 1, close);
   const blank = "\\_\\_\\_\\_\\_\\_\\_\\_";
   let plain = asText(before);
-  let description = textToMarkdown(plain);
+  // Program code in the question goes into a code block, keeping its indentation.
+  let description = fenceCode(textToMarkdown(plain));
   if (after.trim() !== "") {
     const tail = asText(after);
     plain = `${plain} ________ ${tail}`;
