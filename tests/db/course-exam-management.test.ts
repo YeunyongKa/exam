@@ -68,6 +68,106 @@ describe.skipIf(!hasDb())("course and examination management", () => {
     });
   });
 
+  describe("dropping and removing many enrolments at once", () => {
+    const otherCourse = crypto.randomUUID();
+    const extra: string[] = [];
+    let mine: string[] = [];
+    let theirs: string;
+
+    beforeAll(async () => {
+      for (const n of [1, 2]) {
+        const id = await createUser(svc, { email: mail(`bulk${n}`), role: "student", studentId: `PB${n}${run}` });
+        ids[`bulk${n}`] = id;
+        extra.push(id);
+      }
+      await svc.from("courses").insert({
+        id: otherCourse, code: `PO${run}`, name: "Other", academic_year: 2569, semester: 2, created_by: ids.teacher2,
+      });
+      const a = await svc.from("course_enrollments").insert(extra.map((s) => ({ course_id: courseId, student_id: s }))).select("id");
+      const b = await svc.from("course_enrollments").insert({ course_id: otherCourse, student_id: extra[0] }).select("id").single();
+      mine = a.data!.map((r) => r.id);
+      theirs = b.data!.id;
+    });
+    afterAll(async () => {
+      await svc.from("courses").delete().eq("id", otherCourse);
+    });
+
+    it("a teacher cannot drop or remove enrolments of another teacher's course", async () => {
+      const drop = await teacher.from("course_enrollments").update({ status: "dropped" }).in("id", [...mine, theirs]).select("id");
+      expect(drop.data?.map((r) => r.id).sort()).toEqual([...mine].sort());
+      const remove = await teacher.from("course_enrollments").delete().in("id", [...mine, theirs]).select("id");
+      expect(remove.data).toHaveLength(2);
+      const { data } = await svc.from("course_enrollments").select("status").eq("id", theirs);
+      expect(data).toEqual([{ status: "active" }]);
+    });
+
+    describe("deleting accounts", () => {
+      const ex = crypto.randomUUID();
+      const s: Record<string, string> = {};
+      const en: Record<string, string> = {};
+      const del = (db: Db, names: string[], code = `P${run}`, work = false) =>
+        db.rpc("delete_course_students", {
+          p_course_id: courseId, p_enrollment_ids: names.map((n) => en[n]), p_confirm_code: code, p_include_work: work,
+        });
+      const exists = async (n: string) => (await svc.from("profiles").select("id").eq("id", s[n])).data!.length === 1;
+
+      beforeAll(async () => {
+        await svc.from("examinations").insert({
+          id: ex, course_id: courseId, title: "Del", start_at: minutesFromNow(-5), end_at: minutesFromNow(60), created_by: ids.teacher,
+        });
+        examIds.push(ex);
+        for (const [i, n] of ["plain", "elsewhere", "work", "running"].entries()) {
+          s[n] = await createUser(svc, { email: mail(`del${n}`), role: "student", studentId: `PD${i}${run}` });
+          const { data } = await svc.from("course_enrollments").insert({ course_id: courseId, student_id: s[n] }).select("id").single();
+          en[n] = data!.id;
+        }
+        // Dropped in the other course still counts as used there.
+        await svc.from("course_enrollments").insert({ course_id: otherCourse, student_id: s.elsewhere, status: "dropped" });
+        for (const n of ["work", "running"])
+          expect((await svc.from("examination_sessions").insert({ examination_id: ex, student_id: s[n], deadline_at: minutesFromNow(60) })).error).toBeNull();
+        expect((await svc.from("examination_sessions").update({ status: "submitted" }).eq("student_id", s.work)).error).toBeNull();
+      });
+      afterAll(async () => {
+        for (const id of Object.values(s)) await svc.auth.admin.deleteUser(id);
+      });
+
+      it("only for the course's teacher, with the course code, and nobody in an examination", async () => {
+        expect((await del(teacher2, ["plain"])).error?.code).toBe("42501");
+        expect((await del(student, ["plain"])).error?.code).toBe("42501");
+        expect((await teacher2.rpc("course_student_usage", { p_course_id: courseId })).error?.code).toBe("42501");
+        expect((await del(teacher, ["plain"], "nope")).error?.message).toContain("COURSE_CODE_MISMATCH");
+        expect((await del(teacher, ["plain", "running"])).error?.message).toContain("STUDENTS_IN_EXAM");
+        expect(await exists("plain")).toBe(true);
+      });
+
+      it("keeps accounts used elsewhere or with exam work, and deletes the rest", async () => {
+        const { data, error } = await del(teacher, ["plain", "elsewhere", "work"]);
+        expect(error).toBeNull();
+        expect(data).toEqual([{ deleted: 1, kept: 2 }]);
+        expect([await exists("plain"), await exists("elsewhere"), await exists("work")]).toEqual([false, true, true]);
+        await expect(signedIn(mail("delplain"))).rejects.toThrow();
+        const { data: work } = await svc.from("examination_sessions").select("id").eq("student_id", s.work);
+        expect(work).toHaveLength(1);
+      });
+
+      it("deletes accounts with exam work only when asked, never ones used elsewhere", async () => {
+        for (const n of ["work", "elsewhere"]) {
+          const { data } = await svc.from("course_enrollments").insert({ course_id: courseId, student_id: s[n] }).select("id").single();
+          en[n] = data!.id;
+        }
+        expect((await del(teacher, ["work", "elsewhere"], `P${run}`, true)).data).toEqual([{ deleted: 1, kept: 1 }]);
+        expect([await exists("work"), await exists("elsewhere")]).toEqual([false, true]);
+        expect((await svc.from("examination_sessions").select("id").eq("student_id", s.work)).data).toEqual([]);
+      });
+    });
+
+    it("keeps the student accounts", async () => {
+      const { data } = await svc.from("profiles").select("id, is_active").in("id", extra);
+      expect(data).toHaveLength(2);
+      expect(data?.every((p) => p.is_active)).toBe(true);
+    });
+  });
+
   describe("examination lifecycle", () => {
     let q1: string;
     let q2: string;

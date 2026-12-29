@@ -22,6 +22,7 @@ import { buttonClass } from "@/components/ui/button";
 import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
 import { CourseForm } from "../course-form";
+import { BulkBar, BulkRowCheckbox, BulkSelection } from "./bulk-enrollments";
 import { AssignTeacherForm, EnrollByIdForm, ResetPasswordForm } from "./forms";
 
 const TABS = ["exams", "students", "scores", "teachers", "settings"] as const;
@@ -82,7 +83,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
       </nav>
 
       {tab === "exams" ? <ExamsTab courseId={courseId} /> : null}
-      {tab === "students" ? <StudentsTab courseId={courseId} q={typeof sp.q === "string" ? sp.q : ""} /> : null}
+      {tab === "students" ? <StudentsTab courseId={courseId} courseCode={course.code} q={typeof sp.q === "string" ? sp.q : ""} /> : null}
       {tab === "scores" ? <ScoresTab courseId={courseId} /> : null}
       {tab === "teachers" ? <TeachersTab courseId={courseId} isAdmin={user.role === "admin"} /> : null}
       {tab === "settings" ? (
@@ -173,13 +174,26 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
     );
   }
 
-  async function StudentsTab({ courseId, q }: { courseId: string; q: string }) {
-    const { data: rows } = await supabase
-      .from("course_enrollments")
-      .select(
-        "id, status, created_at, student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name, full_name_en, is_active, must_change_password)",
-      )
-      .eq("course_id", courseId);
+  async function StudentsTab({ courseId, courseCode, q }: { courseId: string; courseCode: string; q: string }) {
+    const [{ data: rows }, { data: running }, { data: usageRows }] = await Promise.all([
+      supabase
+        .from("course_enrollments")
+        .select(
+          "id, status, created_at, student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name, full_name_en, is_active, must_change_password)",
+        )
+        .eq("course_id", courseId),
+      // Who is in an examination of this course right now, to warn before dropping them.
+      supabase
+        .from("examination_sessions")
+        .select("student_id, examinations!inner (course_id)")
+        .eq("examinations.course_id", courseId)
+        .eq("status", "in_progress")
+        .gt("deadline_at", new Date().toISOString()),
+      // Null until migration 20261229000100 has run; then accounts cannot be deleted here.
+      supabase.rpc("course_student_usage", { p_course_id: courseId }),
+    ]);
+    const usage = new Map((usageRows ?? []).map((u) => [u.enrollment_id, u]));
+    const inExam = new Set((running ?? []).map((s) => s.student_id));
     const needle = q.trim().toLowerCase();
     const all = (rows ?? []).sort((a, b) =>
       (a.student?.student_id ?? "").localeCompare(b.student?.student_id ?? ""),
@@ -223,77 +237,103 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
               <span className="sr-only">{dict.students.search}</span>
             </button>
           </form>
-          {list.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-left text-slate-600">
-                  <tr>
-                    <th className="px-5 py-2 font-medium">{dict.students.studentId}</th>
-                    <th className="px-5 py-2 font-medium">{dict.students.name}</th>
-                    <th className="px-5 py-2 font-medium">{dict.students.status}</th>
-                    <th className="px-5 py-2 font-medium">{dict.students.enrolledAt}</th>
-                    <th className="px-5 py-2" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {list.map((r) => (
-                    <tr key={r.id}>
-                      <td className="px-5 py-2 font-mono">{r.student?.student_id}</td>
-                      <td className="px-5 py-2">
-                        {r.student?.full_name}
-                        {r.student && !r.student.is_active ? (
-                          <Badge tone="red">{dict.students.accountSuspended}</Badge>
-                        ) : null}
-                        {r.student?.must_change_password ? (
-                          <span className="ml-1">
-                            <Badge tone="slate">{dict.students.initialPassword}</Badge>
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="px-5 py-2">
-                        <Badge tone={r.status === "active" ? "green" : "slate"}>
-                          {r.status === "active" ? dict.students.active : dict.students.dropped}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-2 text-slate-500">{formatDateTime(r.created_at, locale)}</td>
-                      <td className="px-5 py-2">
-                        <div className="flex flex-wrap items-start justify-end gap-2">
-                          {r.student ? (
-                            <ResetPasswordForm
-                              courseId={courseId}
-                              studentId={r.student.id}
-                              studentCode={r.student.student_id ?? ""}
-                              hasEnglishName={Boolean(r.student.full_name_en)}
-                              labels={dict.resetPassword}
+          <BulkSelection
+            courseId={courseId}
+            rows={list.map((r) => ({
+              id: r.id,
+              active: r.status === "active",
+              inExam: r.student ? inExam.has(r.student.id) : false,
+              elsewhere: usage.get(r.id)?.elsewhere ?? true,
+              hasWork: usage.get(r.id)?.has_work ?? true,
+            }))}
+          >
+            <BulkBar
+              labels={dict.students.bulk}
+              errors={dict.errors}
+              cancel={dict.common.cancel}
+              filtered={needle !== ""}
+              courseCode={courseCode}
+              canDelete={usageRows !== null}
+            />
+            {list.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left text-slate-600">
+                    <tr>
+                      <th className="py-2 pl-5" />
+                      <th className="px-5 py-2 font-medium">{dict.students.studentId}</th>
+                      <th className="px-5 py-2 font-medium">{dict.students.name}</th>
+                      <th className="px-5 py-2 font-medium">{dict.students.status}</th>
+                      <th className="px-5 py-2 font-medium">{dict.students.enrolledAt}</th>
+                      <th className="px-5 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {list.map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2 pl-5">
+                          <BulkRowCheckbox
+                            id={r.id}
+                            label={t(dict.students.bulk.selectOne, { id: r.student?.student_id ?? "" })}
+                          />
+                        </td>
+                        <td className="px-5 py-2 font-mono">{r.student?.student_id}</td>
+                        <td className="px-5 py-2">
+                          {r.student?.full_name}
+                          {r.student && !r.student.is_active ? (
+                            <Badge tone="red">{dict.students.accountSuspended}</Badge>
+                          ) : null}
+                          {r.student?.must_change_password ? (
+                            <span className="ml-1">
+                              <Badge tone="slate">{dict.students.initialPassword}</Badge>
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-5 py-2">
+                          <Badge tone={r.status === "active" ? "green" : "slate"}>
+                            {r.status === "active" ? dict.students.active : dict.students.dropped}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-2 text-slate-500">{formatDateTime(r.created_at, locale)}</td>
+                        <td className="px-5 py-2">
+                          <div className="flex flex-wrap items-start justify-end gap-2">
+                            {r.student ? (
+                              <ResetPasswordForm
+                                courseId={courseId}
+                                studentId={r.student.id}
+                                studentCode={r.student.student_id ?? ""}
+                                hasEnglishName={Boolean(r.student.full_name_en)}
+                                labels={dict.resetPassword}
+                                errors={dict.errors}
+                              />
+                            ) : null}
+                            <ActionButton
+                              action={setEnrollmentStatus}
+                              fields={{ enrollmentId: r.id, status: r.status === "active" ? "dropped" : "active" }}
+                              label={r.status === "active" ? dict.students.drop : dict.students.reactivate}
+                              size="sm"
                               errors={dict.errors}
                             />
-                          ) : null}
-                          <ActionButton
-                            action={setEnrollmentStatus}
-                            fields={{ enrollmentId: r.id, status: r.status === "active" ? "dropped" : "active" }}
-                            label={r.status === "active" ? dict.students.drop : dict.students.reactivate}
-                            size="sm"
-                            errors={dict.errors}
-                          />
-                          <ActionButton
-                            action={removeEnrollment}
-                            fields={{ enrollmentId: r.id }}
-                            label={dict.students.remove}
-                            size="sm"
-                            variant="ghost"
-                            confirm={confirm}
-                            errors={dict.errors}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="px-5 py-6 text-sm text-slate-500">{dict.students.none}</p>
-          )}
+                            <ActionButton
+                              action={removeEnrollment}
+                              fields={{ enrollmentId: r.id }}
+                              label={dict.students.remove}
+                              size="sm"
+                              variant="ghost"
+                              confirm={confirm}
+                              errors={dict.errors}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="px-5 py-6 text-sm text-slate-500">{dict.students.none}</p>
+            )}
+          </BulkSelection>
         </Card>
       </div>
     );
