@@ -10,6 +10,7 @@ import {
   courseSchema,
   parseStudentIdList,
 } from "@/lib/validation/courses";
+import { normalizeSection } from "@/lib/sections";
 import { dbErrorState, formText, isUuid, staffGuard, type FormState } from "./helpers";
 
 function courseValues(formData: FormData) {
@@ -164,6 +165,8 @@ export async function enrollStudentsById(_prev: FormState, formData: FormData): 
   const { ids, invalid } = parseStudentIdList(formText(formData, "studentIds"));
   if (ids.length === 0 && invalid.length === 0) return { fields: { studentIds: "required" } };
   if (ids.length > MAX_IDS_PER_ADD) return { fields: { studentIds: "too_many_ids" } };
+  const section = normalizeSection(formText(formData, "section"));
+  if (section === null) return { fields: { section: "invalid_section" } };
 
   const supabase = await createClient();
   const found: { id: string; student_id: string }[] = [];
@@ -181,7 +184,14 @@ export async function enrollStudentsById(_prev: FormState, formData: FormData): 
 
   if (found.length > 0) {
     const { error } = await supabase.from("course_enrollments").upsert(
-      found.map((p) => ({ course_id: courseId, student_id: p.id, status: "active" as const, enrolled_by: g.user.id })),
+      found.map((p) => ({
+        course_id: courseId,
+        student_id: p.id,
+        status: "active" as const,
+        enrolled_by: g.user.id,
+        // Left empty: students already in the course keep their section.
+        ...(section ? { section } : {}),
+      })),
       { onConflict: "course_id,student_id" },
     );
     if (error) return dbErrorState(error, "enroll.upsert");
@@ -237,7 +247,7 @@ const MAX_BULK_ENROLLMENTS = 2000;
 const BULK_CHUNK = 100;
 
 /**
- * Drops, re-enrols or removes many students of one course at once. Only the
+ * Drops, re-enrols, removes or sets the section of many students of one course at once. Only the
  * enrolment changes: accounts, exam sessions and scores are never touched.
  * RLS limits the rows to courses the caller teaches; the course filter keeps
  * a request to the one course the teacher is looking at.
@@ -247,7 +257,11 @@ export async function bulkUpdateEnrollments(_prev: FormState, formData: FormData
   if ("error" in g) return { error: g.error };
   const courseId = formData.get("courseId");
   const op = formData.get("op");
-  if (!isUuid(courseId) || (op !== "drop" && op !== "reactivate" && op !== "remove")) return { error: "forbidden" };
+  if (!isUuid(courseId) || (op !== "drop" && op !== "reactivate" && op !== "remove" && op !== "section")) {
+    return { error: "forbidden" };
+  }
+  const section = normalizeSection(formText(formData, "section"));
+  if (section === null) return { error: "invalid_section" };
   const ids = [...new Set(formData.getAll("enrollmentId").filter(isUuid))];
   if (ids.length === 0) return { error: "no_students_selected" };
   if (ids.length > MAX_BULK_ENROLLMENTS) return { error: "too_many_students" };
@@ -261,7 +275,9 @@ export async function bulkUpdateEnrollments(_prev: FormState, formData: FormData
     const status = op === "drop" ? ("dropped" as const) : ("active" as const);
     const { data, error } = await (op === "remove"
       ? table.delete().eq("course_id", courseId).in("id", chunk).select("id")
-      : table.update({ status }).eq("course_id", courseId).neq("status", status).in("id", chunk).select("id"));
+      : op === "section"
+        ? table.update({ section: section || null }).eq("course_id", courseId).in("id", chunk).select("id")
+        : table.update({ status }).eq("course_id", courseId).neq("status", status).in("id", chunk).select("id"));
     if (error) failed = dbErrorState(error, `enroll.bulk.${op}`);
     else changed += data?.length ?? 0;
   }

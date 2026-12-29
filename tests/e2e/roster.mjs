@@ -80,7 +80,7 @@ try {
   await page.waitForSelector('text=ผลการตรวจสอบไฟล์', { timeout: 15000 });
   let t = await text(page);
   check('reg CSV is recognised: 3 new accounts', t.includes('สร้างบัญชีใหม่: 3'), t.slice(0, 600));
-  check('file name read as course / term / section', t.includes(`ไฟล์จาก reg: วิชา ${COURSE} ภาค 2/2569 ตอนเรียน 1`));
+  check('file name read as course / term / section', t.includes(`ไฟล์จาก reg: วิชา ${COURSE} ภาค 2/2569 หมู่เรียน 1`));
   check('preview shows the English name', t.includes('SOMCHAI JAIDEE'));
   check('preview shows password types', t.includes('รหัส@ชื่ออังกฤษ') && t.includes('รหัสผ่านสุ่ม'));
   await page.screenshot({ path: `${shots}/roster-preview.png`, fullPage: true });

@@ -3,13 +3,13 @@
 import { startTransition, useActionState, useRef, useState } from "react";
 import { Download, FileCheck2, Upload } from "lucide-react";
 import { importStudents, type ImportState } from "@/lib/actions/student-import";
-import { TEMPLATE_EXAMPLE, TEMPLATE_HEADERS } from "@/lib/import/students";
+import { parseRegFilename, TEMPLATE_EXAMPLE, TEMPLATE_HEADERS } from "@/lib/import/students";
 import { buildXlsx, XLSX_MIME } from "@/lib/xlsx/write";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 
 function download(bytes: Uint8Array, filename: string) {
   const blob = new Blob([bytes as BlobPart], { type: XLSX_MIME });
@@ -51,6 +51,9 @@ export function StudentImport({
   const [passwordMode, setPasswordMode] = useState<"pattern" | "random">("pattern");
   const [mustChange, setMustChange] = useState(false);
   const [updateNames, setUpdateNames] = useState(false);
+  const [section, setSection] = useState("");
+  /** Section the preview on screen was made with. */
+  const [checkedSection, setCheckedSection] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   // The file is kept in state and sent with each request, so "confirm" sends
@@ -64,12 +67,15 @@ export function StudentImport({
     fd.set("passwordMode", o.passwordMode);
     if (o.mustChange) fd.set("mustChangePassword", "on");
     if (o.updateNames) fd.set("updateNames", "on");
+    if (courseId) fd.set("section", section);
+    setCheckedSection(section);
     setPendingMode(mode);
     startTransition(() => dispatch(fd));
   };
 
   const reset = () => {
     setFile(null);
+    setSection("");
     if (inputRef.current) inputRef.current.value = "";
     const fd = new FormData();
     fd.set("mode", "reset");
@@ -87,7 +93,7 @@ export function StudentImport({
 
   const rows = state.rows ?? [];
   const actionable = rows.filter(
-    (r) => r.status === "new" || r.status === "existing" || r.status === "reactivate" || (r.rename && r.status !== "error"),
+    (r) => r.status === "new" || r.status === "existing" || r.status === "reactivate" || ((r.rename || r.section) && r.status !== "error"),
   ).length;
   const committed = state.mode === "commit";
   const credentials = state.credentials ?? [];
@@ -122,6 +128,7 @@ export function StudentImport({
         <p>{labels.intro}</p>
         <p>{courseId ? labels.introCourse : labels.introAdmin}</p>
         <p className="text-slate-600">{labels.regNote}</p>
+        {courseId ? <p className="text-slate-600">{labels.sectionNote}</p> : null}
         <Button variant="secondary" onClick={downloadTemplate}>
           <Download className="size-4" aria-hidden />
           {labels.template}
@@ -139,11 +146,31 @@ export function StudentImport({
                 accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                 className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium hover:file:bg-slate-200"
                 onChange={(e) => {
-                  setFile(e.target.files?.[0] ?? null);
+                  const chosen = e.target.files?.[0] ?? null;
+                  setFile(chosen);
+                  // reg names its files …_SEC_1.csv; other files keep what was typed.
+                  const reg = chosen ? parseRegFilename(chosen.name) : null;
+                  const before = file ? parseRegFilename(file.name) : null;
+                  if (reg) setSection(reg.section);
+                  else if (before && before.section === section) setSection("");
                 }}
               />
             </Field>
           </div>
+          {courseId ? (
+            <div className="w-40">
+              <Field label={labels.section} htmlFor="import-section">
+                <Input
+                  id="import-section"
+                  value={section}
+                  onChange={(e) => setSection(e.target.value)}
+                  maxLength={16}
+                  autoComplete="off"
+                  placeholder={labels.sectionPlaceholder}
+                />
+              </Field>
+            </div>
+          ) : null}
           <Button variant="secondary" disabled={!file || pending} onClick={() => send("preview")}>
             <FileCheck2 className="size-4" aria-hidden />
             {pending && pendingMode === "preview" ? labels.previewing : labels.preview}
@@ -251,6 +278,11 @@ export function StudentImport({
                 {labels.renamed}: {state.counts.renamed}
               </Badge>
             ) : null}
+            {state.counts?.sectioned ? (
+              <Badge tone="violet">
+                {labels.sectioned}: {state.counts.sectioned}
+              </Badge>
+            ) : null}
             {state.counts?.failed ? (
               <Badge tone="red">
                 {labels.failed}: {state.counts.failed}
@@ -302,6 +334,14 @@ export function StudentImport({
                           {labels.passwordSource[r.passwordSource]}
                         </span>
                       ) : null}
+                      {r.section ? (
+                        <span className={`ml-2 text-xs ${r.sectionFrom ? "font-medium text-violet-700" : "text-slate-500"}`}>
+                          {t(r.sectionFrom ? labels.sectionChange : labels.sectionSet, {
+                            section: r.section,
+                            from: r.sectionFrom ?? "",
+                          })}
+                        </span>
+                      ) : null}
                       {r.errors.length > 0 ? (
                         <span className="ml-2 text-xs text-red-700">{r.errors.map(errorText).join(", ")}</span>
                       ) : null}
@@ -313,7 +353,9 @@ export function StudentImport({
           </div>
 
           {!committed ? (
-            actionable > 0 ? (
+            courseId && section.trim() !== checkedSection.trim() ? (
+              <p className="text-sm font-medium text-red-700">{labels.sectionRecheck}</p>
+            ) : actionable > 0 ? (
               <Button disabled={pending || !file} onClick={() => send("commit")}>
                 <Upload className="size-4" aria-hidden />
                 {pending && pendingMode === "commit" ? labels.importing : t(labels.confirm, { n: actionable })}

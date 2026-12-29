@@ -16,6 +16,7 @@ import { Alert } from "@/components/ui/alert";
 import { buttonClass } from "@/components/ui/button";
 import { ActionButton } from "@/components/forms";
 import { EXAM_STATUS_TONE } from "@/components/exam-status";
+import { loadSectionCounts } from "@/lib/load-sections";
 import { ExamForm } from "../exam-form";
 import { DeleteArchivedExamForm } from "./delete-archived-form";
 import { DuplicateExamForm } from "./duplicate-form";
@@ -59,7 +60,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
     .eq("examination_id", examId)
     .maybeSingle();
 
-  const [{ data: languages }, { data: problems }, { data: locked }, bank, { count: startedCount }] = await Promise.all([
+  const [{ data: languages }, { data: problems }, { data: locked }, bank, { count: startedCount }, courseSections] = await Promise.all([
     supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
     supabase.rpc("examination_publish_problems", { p_examination_id: examId }),
     supabase.rpc("examination_is_locked", { p_examination_id: examId }),
@@ -68,6 +69,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
       .from("examination_sessions")
       .select("id", { count: "exact", head: true })
       .eq("examination_id", examId),
+    loadSectionCounts(supabase, exam.course_id),
   ]);
 
   const questions = [...exam.examination_questions].sort((a, b) => a.position - b.position);
@@ -99,6 +101,9 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
             {exam.title}
             <Badge tone={EXAM_STATUS_TONE[exam.status]}>{dict.dashboard.status[exam.status]}</Badge>
+            {exam.sections ? (
+              <Badge tone="violet">{t(dict.sections.only, { list: exam.sections.join(", ") })}</Badge>
+            ) : null}
             {isLocked ? (
               <Badge tone="amber">
                 <Lock className="mr-1 size-3" aria-hidden />
@@ -361,6 +366,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
               endAt: isoToZonedInput(exam.end_at),
               durationMinutes: exam.duration_minutes,
               languages: exam.examination_languages.map((l) => l.language_key),
+              sections: exam.sections,
               showScoresToStudents: exam.show_scores_to_students,
               showFeedbackToStudents: exam.show_feedback_to_students,
               requireFullscreen: exam.require_fullscreen,
@@ -374,6 +380,7 @@ export default async function ExamPage({ params }: PageProps<"/teacher/exams/[ex
             }}
             defaults={{ startAt: "", endAt: "" }}
             languages={languages ?? []}
+            courseSections={courseSections}
             locked={isLocked}
             timeZone={APP_TIME_ZONE}
             labels={dict.exams}

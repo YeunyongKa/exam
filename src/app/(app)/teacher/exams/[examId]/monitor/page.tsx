@@ -9,6 +9,9 @@ import { isUuid } from "@/lib/actions/helpers";
 import { APP_TIME_ZONE } from "@/lib/datetime";
 import { sessionIsRunning, sessionWaitsForStudent } from "@/lib/exam/workspace";
 import { activityFlags, formatAway } from "@/lib/exam/proctoring";
+import { SectionFilter } from "@/components/section-filter";
+import { loadSectionCounts, loadStudentSections } from "@/lib/load-sections";
+import { inSection, parseSectionParam } from "@/lib/sections";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AutoRefresh } from "./auto-refresh";
@@ -30,6 +33,13 @@ export default async function MonitorPage({
   if (!isUuid(examId)) notFound();
   const sp = await searchParams;
   const onlyFlagged = sp.flagged === "1";
+  const section = parseSectionParam(sp.section);
+  const pageHref = (flagged: boolean, s: string | null) => {
+    const qs = new URLSearchParams();
+    if (flagged) qs.set("flagged", "1");
+    if (s !== null) qs.set("section", s);
+    return `/teacher/exams/${examId}/monitor${qs.size ? `?${qs}` : ""}`;
+  };
   const { dict, locale } = await getDictionary();
   const L = dict.monitor;
   const supabase = await createClient();
@@ -37,7 +47,7 @@ export default async function MonitorPage({
   const { data: exam } = await supabase
     .from("examinations")
     .select(
-      `id, title, status, start_at, end_at, require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits,
+      `id, course_id, title, status, start_at, end_at, require_fullscreen, max_tab_switch_warnings, max_fullscreen_exits,
        allow_copy_paste, allow_right_click, allow_leave_page, show_warnings`,
     )
     .eq("id", examId)
@@ -52,13 +62,15 @@ export default async function MonitorPage({
     allowLeavePage: exam.allow_leave_page,
   };
 
-  const [{ data: sessions }, { data: summary, error: summaryError }, { data: extensions }] = await Promise.all([
+  const [{ data: sessions }, { data: summary, error: summaryError }, { data: extensions }, sectionCounts, sectionOf] = await Promise.all([
     supabase
       .from("examination_sessions")
-      .select("id, status, deadline_at, extra_seconds, pending_extra_minutes, pending_resume_by, submitted_at, review_status, student:profiles (full_name, student_id)")
+      .select("id, student_id, status, deadline_at, extra_seconds, pending_extra_minutes, pending_resume_by, submitted_at, review_status, student:profiles (full_name, student_id)")
       .eq("examination_id", examId),
     supabase.rpc("examination_activity_summary", { p_examination_id: examId }),
     supabase.from("session_time_extensions").select("session_id, minutes").eq("examination_id", examId),
+    loadSectionCounts(supabase, exam.course_id),
+    loadStudentSections(supabase, exam.course_id),
   ]);
   const extraMinutes = new Map<string, number>();
   for (const x of extensions ?? []) extraMinutes.set(x.session_id, (extraMinutes.get(x.session_id) ?? 0) + x.minutes);
@@ -81,6 +93,7 @@ export default async function MonitorPage({
   };
 
   const rows = (sessions ?? [])
+    .filter((s) => inSection(sectionOf.get(s.student_id), section))
     .map((s) => {
       const a = bySession.get(s.id);
       const counts = {
@@ -133,9 +146,9 @@ export default async function MonitorPage({
         <AutoRefresh defaultOn={examRunning} renderedAt={timeFmt.format(new Date(now))} labels={L} />
       </div>
 
-      <div className="flex items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
         <Link
-          href={onlyFlagged ? `/teacher/exams/${examId}/monitor` : `/teacher/exams/${examId}/monitor?flagged=1`}
+          href={pageHref(!onlyFlagged, section)}
           className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 ${
             onlyFlagged ? "border-red-300 bg-red-50 text-red-800" : "border-slate-300 text-slate-700 hover:bg-slate-100"
           }`}
@@ -145,6 +158,12 @@ export default async function MonitorPage({
           {L.filterFlagged}
           {!onlyFlagged && flaggedCount > 0 ? <span className="font-semibold">({flaggedCount})</span> : null}
         </Link>
+        <SectionFilter
+          sections={sectionCounts}
+          current={section}
+          href={(s) => pageHref(onlyFlagged, s)}
+          labels={dict.sections}
+        />
       </div>
 
       <Card className="overflow-x-auto">
@@ -178,6 +197,11 @@ export default async function MonitorPage({
                   <td className="px-4 py-2">
                     <span className="font-mono">{s.student?.student_id ?? "–"}</span>
                     <span className="block text-xs text-slate-600">{s.student?.full_name ?? "–"}</span>
+                    {sectionOf.get(s.student_id) ? (
+                      <span className="block text-xs text-slate-500">
+                        {t(dict.sections.one, { section: sectionOf.get(s.student_id)! })}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2 text-slate-600">
                     {s.status === "in_progress" && !running

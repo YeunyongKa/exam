@@ -9,6 +9,9 @@ import { isUuid } from "@/lib/actions/helpers";
 import { compareStudentIds } from "@/lib/export/scores";
 import { gradingState } from "@/lib/exam/grading";
 import { isLogicType, isManualType } from "@/lib/exam/logic";
+import { SectionFilter } from "@/components/section-filter";
+import { loadSectionCounts, loadStudentSections } from "@/lib/load-sections";
+import { inSection, parseSectionParam } from "@/lib/sections";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
@@ -25,7 +28,15 @@ export const metadata = { title: "Grading" };
 export default async function GradeQuestionPage({ params, searchParams }: PageProps<"/teacher/exams/[examId]/grade/[questionId]">) {
   await requireRole("teacher", "admin");
   const { examId, questionId } = await params;
-  const { show } = await searchParams;
+  const sp = await searchParams;
+  const show = sp.show;
+  const section = parseSectionParam(sp.section);
+  const pageHref = (onlyWaiting: boolean, s: string | null) => {
+    const qs = new URLSearchParams();
+    if (onlyWaiting) qs.set("show", "waiting");
+    if (s !== null) qs.set("section", s);
+    return `/teacher/exams/${examId}/grade/${questionId}${qs.size ? `?${qs}` : ""}`;
+  };
   if (!isUuid(examId) || !isUuid(questionId)) notFound();
   const { dict } = await getDictionary();
   const L = dict.grading;
@@ -34,7 +45,7 @@ export default async function GradeQuestionPage({ params, searchParams }: PagePr
   const [{ data: question }, { data: key }, { data: subs }] = await Promise.all([
     supabase
       .from("examination_questions")
-      .select("id, position, title, description, max_score, question_type, content, examination:examinations (id, title)")
+      .select("id, position, title, description, max_score, question_type, content, examination:examinations (id, title, course_id)")
       .eq("id", questionId)
       .eq("examination_id", examId)
       .maybeSingle(),
@@ -42,16 +53,23 @@ export default async function GradeQuestionPage({ params, searchParams }: PagePr
     supabase
       .from("submissions")
       .select(
-        "id, answer, logic_feedback, max_score, auto_score, manual_score, final_score, review_status, review_note, is_full_credit_placeholder, session:examination_sessions (student:profiles (full_name, student_id))",
+        "id, answer, logic_feedback, max_score, auto_score, manual_score, final_score, review_status, review_note, is_full_credit_placeholder, session:examination_sessions (student_id, student:profiles (full_name, student_id))",
       )
       .eq("question_id", questionId)
       .eq("is_final", true),
   ]);
   if (!question || !isLogicType(question.question_type)) notFound();
   const type = question.question_type;
+  const courseId = question.examination?.course_id;
+  if (!courseId) notFound();
+  const [sectionCounts, sectionOf] = await Promise.all([
+    loadSectionCounts(supabase, courseId),
+    loadStudentSections(supabase, courseId),
+  ]);
   const manual = isManualType(type);
 
-  const rows = [...(subs ?? [])]
+  const rows = (subs ?? [])
+    .filter((s) => inSection(sectionOf.get(s.session?.student_id ?? ""), section))
     .map((s) => ({ ...s, state: gradingState(s, manual) }))
     .sort((a, b) =>
       (a.state === "waiting" ? 0 : 1) - (b.state === "waiting" ? 0 : 1) ||
@@ -80,19 +98,25 @@ export default async function GradeQuestionPage({ params, searchParams }: PagePr
         </p>
         <p className="mt-2 flex gap-3 text-sm">
           <Link
-            href={`/teacher/exams/${examId}/grade/${questionId}`}
+            href={pageHref(false, section)}
             className={show === "waiting" ? "text-brand-700 hover:underline" : "font-semibold"}
           >
             {L.showAll}
           </Link>
           <Link
-            href={`/teacher/exams/${examId}/grade/${questionId}?show=waiting`}
+            href={pageHref(true, section)}
             className={show === "waiting" ? "font-semibold" : "text-brand-700 hover:underline"}
           >
             {L.showWaiting}
           </Link>
         </p>
       </div>
+      <SectionFilter
+        sections={sectionCounts}
+        current={section}
+        href={(s) => pageHref(show === "waiting", s)}
+        labels={dict.sections}
+      />
 
       <Card className="p-5">
         <details>

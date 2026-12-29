@@ -65,14 +65,14 @@ isOneToOne: false
                   ]
                 },"course_enrollments": {
                   Row: {
-                    "course_id": string,"created_at": string,"enrolled_by": string | null,"id": string,"status": Database["public"]['Enums']["enrollment_status"],"student_id": string,"updated_at": string
+                    "course_id": string,"created_at": string,"enrolled_by": string | null,"id": string,"section": string | null,"status": Database["public"]['Enums']["enrollment_status"],"student_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "course_id": string,"created_at"?: string,"enrolled_by"?: string | null,"id"?: string,"status"?: Database["public"]['Enums']["enrollment_status"],"student_id": string,"updated_at"?: string
+                    "course_id": string,"created_at"?: string,"enrolled_by"?: string | null,"id"?: string,"section"?: string | null,"status"?: Database["public"]['Enums']["enrollment_status"],"student_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "course_id"?: string,"created_at"?: string,"enrolled_by"?: string | null,"id"?: string,"status"?: Database["public"]['Enums']["enrollment_status"],"student_id"?: string,"updated_at"?: string
+                    "course_id"?: string,"created_at"?: string,"enrolled_by"?: string | null,"id"?: string,"section"?: string | null,"status"?: Database["public"]['Enums']["enrollment_status"],"student_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -357,14 +357,14 @@ isOneToOne: false
                   ]
                 },"examinations": {
                   Row: {
-                    "allow_copy_paste": boolean,"allow_leave_page": boolean,"allow_right_click": boolean,"course_id": string,"created_at": string,"created_by": string | null,"description": string | null,"duration_minutes": number | null,"end_at": string,"id": string,"instructions": string | null,"max_fullscreen_exits": number,"max_tab_switch_warnings": number,"published_at": string | null,"question_order": string,"require_fullscreen": boolean,"require_seb": boolean,"show_feedback_to_students": boolean,"show_scores_to_students": boolean,"show_warnings": boolean,"start_at": string,"status": Database["public"]['Enums']["exam_status"],"title": string,"updated_at": string
+                    "allow_copy_paste": boolean,"allow_leave_page": boolean,"allow_right_click": boolean,"course_id": string,"created_at": string,"created_by": string | null,"description": string | null,"duration_minutes": number | null,"end_at": string,"id": string,"instructions": string | null,"max_fullscreen_exits": number,"max_tab_switch_warnings": number,"published_at": string | null,"question_order": string,"require_fullscreen": boolean,"require_seb": boolean,"sections": string[] | null,"show_feedback_to_students": boolean,"show_scores_to_students": boolean,"show_warnings": boolean,"start_at": string,"status": Database["public"]['Enums']["exam_status"],"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "allow_copy_paste"?: boolean,"allow_leave_page"?: boolean,"allow_right_click"?: boolean,"course_id": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"duration_minutes"?: number | null,"end_at": string,"id"?: string,"instructions"?: string | null,"max_fullscreen_exits"?: number,"max_tab_switch_warnings"?: number,"published_at"?: string | null,"question_order"?: string,"require_fullscreen"?: boolean,"require_seb"?: boolean,"show_feedback_to_students"?: boolean,"show_scores_to_students"?: boolean,"show_warnings"?: boolean,"start_at": string,"status"?: Database["public"]['Enums']["exam_status"],"title": string,"updated_at"?: string
+                    "allow_copy_paste"?: boolean,"allow_leave_page"?: boolean,"allow_right_click"?: boolean,"course_id": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"duration_minutes"?: number | null,"end_at": string,"id"?: string,"instructions"?: string | null,"max_fullscreen_exits"?: number,"max_tab_switch_warnings"?: number,"published_at"?: string | null,"question_order"?: string,"require_fullscreen"?: boolean,"require_seb"?: boolean,"sections"?: string[] | null,"show_feedback_to_students"?: boolean,"show_scores_to_students"?: boolean,"show_warnings"?: boolean,"start_at": string,"status"?: Database["public"]['Enums']["exam_status"],"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "allow_copy_paste"?: boolean,"allow_leave_page"?: boolean,"allow_right_click"?: boolean,"course_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"duration_minutes"?: number | null,"end_at"?: string,"id"?: string,"instructions"?: string | null,"max_fullscreen_exits"?: number,"max_tab_switch_warnings"?: number,"published_at"?: string | null,"question_order"?: string,"require_fullscreen"?: boolean,"require_seb"?: boolean,"show_feedback_to_students"?: boolean,"show_scores_to_students"?: boolean,"show_warnings"?: boolean,"start_at"?: string,"status"?: Database["public"]['Enums']["exam_status"],"title"?: string,"updated_at"?: string
+                    "allow_copy_paste"?: boolean,"allow_leave_page"?: boolean,"allow_right_click"?: boolean,"course_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"duration_minutes"?: number | null,"end_at"?: string,"id"?: string,"instructions"?: string | null,"max_fullscreen_exits"?: number,"max_tab_switch_warnings"?: number,"published_at"?: string | null,"question_order"?: string,"require_fullscreen"?: boolean,"require_seb"?: boolean,"sections"?: string[] | null,"show_feedback_to_students"?: boolean,"show_scores_to_students"?: boolean,"show_warnings"?: boolean,"start_at"?: string,"status"?: Database["public"]['Enums']["exam_status"],"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -713,6 +713,11 @@ isOneToOne: false
                            },
 "draw_bank_items_to_exam":
 { Args: { "p_category_ids": (string)[],"p_count": number,"p_difficulty"?: string,"p_examination_id": string,"p_tag"?: string,"p_types"?: (Database["public"]['Enums']["question_type"])[] }; Returns: number
+                           },
+"course_section_counts":
+{ Args: { "p_course_id"?: string }; Returns: {
+              "active": number,"course_id": string,"section": string,"total": number
+            }[]
                            },
 "course_student_usage":
 { Args: { "p_course_id": string }; Returns: {

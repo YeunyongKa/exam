@@ -4,6 +4,7 @@
  * read-sheet.ts (server only); database work in lib/actions/student-import.ts.
  */
 import { passwordSchema } from "@/lib/validation/auth";
+import { normalizeSection } from "@/lib/sections";
 
 export const MAX_IMPORT_ROWS = 1000;
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -16,7 +17,8 @@ export type ImportField =
   | "firstName"
   | "lastName"
   | "email"
-  | "password";
+  | "password"
+  | "section";
 
 /** Header aliases, compared after normalizeHeader(). Thai and English. */
 const HEADER_ALIASES: Record<ImportField, string[]> = {
@@ -33,6 +35,8 @@ const HEADER_ALIASES: Record<ImportField, string[]> = {
   lastName: ["lastname", "surname", "familyname", "นามสกุล"],
   email: ["email", "emailaddress", "mail", "อีเมล", "อีเมล์"],
   password: ["password", "initialpassword", "รหัสผ่าน"],
+  // Only for files with several sections; reg exports have it in the file name.
+  section: ["section", "sec", "หมู่", "หมู่เรียน", "ตอนเรียน", "ตอน"],
 };
 
 export function normalizeHeader(value: unknown): string {
@@ -99,7 +103,8 @@ export type ImportRowError =
   | "password_too_short"
   | "password_too_long"
   | "password_needs_letter"
-  | "password_needs_digit";
+  | "password_needs_digit"
+  | "invalid_section";
 
 /** How initial passwords of new accounts are chosen (a Password column always wins). */
 export type PasswordMode = "pattern" | "random";
@@ -113,6 +118,8 @@ export type ParsedStudentRow = {
   nameEn: string;
   email: string | null;
   password: string | null;
+  /** Section column of the file, or null when it has none. */
+  section: string | null;
   errors: ImportRowError[];
 };
 
@@ -153,17 +160,20 @@ export function parseStudentRows(rows: unknown[][]): ParseResult {
     const email = get(row, "email").toLowerCase() || null;
     const password = map.password === undefined ? null : get(row, "password") || null;
 
+    const section = normalizeSection(get(row, "section"));
+
     const errors: ImportRowError[] = [];
     if (!STUDENT_ID.test(studentId)) errors.push("invalid_id");
     if (!fullName) errors.push("required_name");
     else if (fullName.length > 200 || nameEn.length > 200) errors.push("name_too_long");
     if (email && (email.length > 254 || !EMAIL.test(email))) errors.push("invalid_email");
+    if (section === null) errors.push("invalid_section");
     if (password) {
       const r = passwordSchema.safeParse(password);
       if (!r.success) errors.push(r.error.issues[0].message as ImportRowError);
     }
 
-    const parsed: ParsedStudentRow = { row: i + 1, studentId, fullName, nameEn, email, password, errors };
+    const parsed: ParsedStudentRow = { row: i + 1, studentId, fullName, nameEn, email, password, section: section || null, errors };
     if (studentId && seen.has(studentId)) {
       parsed.errors.push("duplicate_in_file");
     } else if (studentId) {
@@ -301,7 +311,7 @@ export function parseRegFilename(filename: string): {
   const base = filename.replace(/^.*[\\/]/, "");
   const m = /^(\d{4})_([1-3])_([A-Za-z0-9-]+)_SEC_([A-Za-z0-9]+)(?:\s*\(\d+\))?\.(csv|xlsx|txt)$/i.exec(base);
   if (!m) return null;
-  return { academicYear: Number(m[1]), semester: Number(m[2]), courseCode: m[3].toUpperCase(), section: m[4] };
+  return { academicYear: Number(m[1]), semester: Number(m[2]), courseCode: m[3].toUpperCase(), section: normalizeSection(m[4]) || m[4] };
 }
 
 // Template ---------------------------------------------------------------------
