@@ -11,12 +11,21 @@
  *
  * Students come in the order of the reg roster, which is ascending student ID.
  */
+import { NO_SECTION, examCoversSection, parseSectionParam } from "@/lib/sections";
 
-export type ExportExam = { id: string; title: string; maxScore: number };
+
+export type ExportExam = {
+  id: string;
+  title: string;
+  maxScore: number;
+  /** Sections that take this exam; null / absent = every section. */
+  sections?: string[] | null;
+};
 
 export type ExportStudent = {
   studentId: string;
   fullName: string;
+  section?: string | null;
   /** Score per exam id; an exam the student never started is absent. */
   scores: Record<string, number>;
 };
@@ -32,8 +41,13 @@ export type ScoreRow = {
   no: number;
   studentId: string;
   fullName: string;
+  section: string | null;
   /** Per exam, in the order of `exams`; null = did not take it. */
   scores: (number | null)[];
+  /** Per exam: false = not for this student's section, so it is not counted at all. */
+  applies: boolean[];
+  /** Full marks of the exams that apply to this student. */
+  maxTotal: number;
   /** Sum of the exam scores (missing exams count as 0). */
   total: number;
   /** total scaled to options.scaleTo, or equal to total. */
@@ -43,7 +57,10 @@ export type ScoreRow = {
 
 export type ScoreTable = {
   exams: ExportExam[];
+  /** Full marks per student: the largest one when sections take different exams. */
   maxTotal: number;
+  /** Students have different full marks (see ScoreRow.maxTotal). */
+  maxVaries: boolean;
   scaleTo: number | null;
   rows: ScoreRow[];
 };
@@ -68,19 +85,35 @@ export function buildScoreTable(
   students: ExportStudent[],
   options: ScoreOptions,
 ): ScoreTable {
-  const maxTotal = round2(exams.reduce((s, e) => s + e.maxScore, 0));
   const scaleTo = options.scaleTo !== null && options.scaleTo > 0 ? options.scaleTo : null;
   const sorted = [...students].sort((a, b) => compareStudentIds(a.studentId, b.studentId));
   const rows: ScoreRow[] = [];
   for (const s of sorted) {
+    const section = s.section ?? null;
     const scores = exams.map((e) => (e.id in s.scores ? round2(s.scores[e.id]) : null));
+    // An exam the student took always counts, also after a change of section.
+    const applies = exams.map((e, i) => scores[i] !== null || examCoversSection(e.sections, section));
+    const max = round2(exams.reduce((sum, e, i) => sum + (applies[i] ? e.maxScore : 0), 0));
     const tookAny = scores.some((x) => x !== null);
     if (options.omitAbsent && !tookAny) continue;
     const total = round2(scores.reduce<number>((sum, x) => sum + (x ?? 0), 0));
-    const score = scaleTo === null ? total : maxTotal > 0 ? round2((total * scaleTo) / maxTotal) : 0;
-    rows.push({ no: rows.length + 1, studentId: s.studentId, fullName: s.fullName, scores, total, score, tookAny });
+    const score = scaleTo === null ? total : max > 0 ? round2((total * scaleTo) / max) : 0;
+    rows.push({
+      no: rows.length + 1,
+      studentId: s.studentId,
+      fullName: s.fullName,
+      section,
+      scores,
+      applies,
+      maxTotal: max,
+      total,
+      score,
+      tookAny,
+    });
   }
-  return { exams, maxTotal, scaleTo, rows };
+  const maxes = new Set(rows.map((r) => r.maxTotal));
+  const maxTotal = rows.length ? Math.max(...maxes) : round2(exams.reduce((sum, e) => sum + e.maxScore, 0));
+  return { exams, maxTotal, maxVaries: maxes.size > 1, scaleTo, rows };
 }
 
 /** The reg.up.ac.th import file, exactly like its sample: student_code,score with CRLF. */
@@ -98,35 +131,52 @@ export type SummaryLabels = {
   scaled: string;
   outOf: string;
   absent: string;
+  section: string;
+  maxOwn: string;
 };
 
 /** Rows for the Excel summary sheet (header first). */
 export function summaryRows(table: ScoreTable, L: SummaryLabels): (string | number | null)[][] {
   const outOf = (max: number) => L.outOf.replace("{max}", formatScore(max));
+  const withSection = table.rows.some((r) => r.section !== null);
   const header: (string | number | null)[] = [
     L.no,
     L.studentId,
     L.name,
+    ...(withSection ? [L.section] : []),
     ...table.exams.map((e) => `${e.title} ${outOf(e.maxScore)}`),
-    `${L.total} ${outOf(table.maxTotal)}`,
+    // Sections with different exams: each student's own full marks get a column.
+    ...(table.maxVaries ? [L.total, L.maxOwn] : [`${L.total} ${outOf(table.maxTotal)}`]),
   ];
   if (table.scaleTo !== null) header.push(L.scaled.replace("{max}", formatScore(table.scaleTo)));
   const body = table.rows.map((r) => {
-    const row: (string | number | null)[] = [r.no, r.studentId, r.fullName, ...r.scores.map((x) => x ?? L.absent), r.total];
+    const row: (string | number | null)[] = [
+      r.no,
+      r.studentId,
+      r.fullName,
+      ...(withSection ? [r.section] : []),
+      ...r.scores.map((x, i) => x ?? (r.applies[i] ? L.absent : "–")),
+      r.total,
+      ...(table.maxVaries ? [r.maxTotal] : []),
+    ];
     if (table.scaleTo !== null) row.push(r.score);
     return row;
   });
   return [header, ...body];
 }
 
-/** "2221321_2569-2" style base name, safe for any file system. */
-export function exportBaseName(course: { code: string; academic_year: number; semester: number }): string {
-  return `${course.code}_${course.academic_year}-${course.semester}`.replace(/[^\w.-]+/g, "_");
+/** "2221321_2569-2" or "2221321_2569-2_SEC_1" style base name, safe for any file system. */
+export function exportBaseName(
+  course: { code: string; academic_year: number; semester: number },
+  section: string | null = null,
+): string {
+  return `${course.code}_${course.academic_year}-${course.semester}${section === null ? "" : `_SEC_${section === NO_SECTION ? "none" : section}`}`.replace(/[^\w.-]+/g, "_");
 }
 
-/** Reads the export options from the query string (?exam=…&exam=…&scale=20&absent=omit). */
+/** Reads the export options from the query string (?exam=…&exam=…&scale=20&absent=omit&section=1). */
 export function parseScoreQuery(sp: URLSearchParams | Record<string, string | string[] | undefined>): {
   examIds: string[] | null;
+  section: string | null;
   options: ScoreOptions;
 } {
   const all = (k: string): string[] => {
@@ -140,6 +190,7 @@ export function parseScoreQuery(sp: URLSearchParams | Record<string, string | st
   return {
     // No exam chosen yet (first visit): the caller picks the default set.
     examIds: all("chosen")[0] === "1" ? exams : null,
+    section: parseSectionParam(all("section")[0]),
     options: {
       scaleTo: Number.isFinite(scale) && scale > 0 && scale <= 1000 ? round2(scale) : null,
       omitAbsent: all("absent")[0] === "omit",

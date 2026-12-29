@@ -39,6 +39,22 @@ export function EnrollByIdForm({
       <Field label={labels.addById} htmlFor="studentIds" error={err} hint={labels.addByIdHint}>
         <Textarea id="studentIds" name="studentIds" rows={3} className="font-mono" invalid={!!err} />
       </Field>
+      <div className="max-w-xs">
+        <Field
+          label={labels.sectionOptional}
+          htmlFor="enroll-section"
+          error={fieldError(state, errors, "section")}
+          hint={labels.sectionOptionalHint}
+        >
+          <Input
+            id="enroll-section"
+            name="section"
+            maxLength={16}
+            autoComplete="off"
+            invalid={!!fieldError(state, errors, "section")}
+          />
+        </Field>
+      </div>
       <Button type="submit" disabled={pending}>
         <UserPlus className="size-4" aria-hidden />
         {labels.add}

@@ -63,6 +63,12 @@ export const updateUserSchema = z
 export const userListQuerySchema = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),
   role: z.enum(APP_ROLES).optional().catch(undefined),
+  /** "none" = in no course; a course id; or "<course id>:<section>" ("-" = without a section). */
+  course: z
+    .string()
+    .regex(/^(none|[0-9a-f-]{36}(:(-|[A-Z0-9][A-Z0-9._-]{0,15}))?)$/)
+    .optional()
+    .catch(undefined),
   page: z.coerce.number().int().min(1).max(10000).optional().catch(1).default(1),
 });
 

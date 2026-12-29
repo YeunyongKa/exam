@@ -4,6 +4,8 @@ import { requireRole } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { userListQuerySchema } from "@/lib/validation/users";
+import { NO_SECTION, sortSectionCounts } from "@/lib/sections";
+import { t } from "@/lib/i18n/dictionaries";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge, ROLE_TONE } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
@@ -24,24 +26,58 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
   const query = userListQuerySchema.parse(await searchParams);
   const q = query.q ? sanitizeSearch(query.q) : "";
 
+  const inNoCourse = query.course === "none";
+  const [courseId, section] = query.course && !inNoCourse ? query.course.split(":") : [undefined, undefined];
+
   const supabase = await createClient();
+  // `member` only filters (active enrolment in the chosen course, or in none);
+  // `enrollments` is what the row shows.
+  const columns =
+    "id, role, full_name, email, student_id, staff_id, is_active, created_at, enrollments:course_enrollments!course_enrollments_student_id_fkey (status, section, course:courses (id, code, academic_year, semester))" as const;
   let list = supabase
     .from("profiles")
-    .select("id, role, full_name, email, student_id, staff_id, is_active, created_at", {
-      count: "exact",
-    })
+    .select(
+      courseId
+        ? (`${columns}, member:course_enrollments!course_enrollments_student_id_fkey!inner (id)` as typeof columns)
+        : inNoCourse
+          ? (`${columns}, member:course_enrollments!course_enrollments_student_id_fkey (id)` as typeof columns)
+          : columns,
+      { count: "exact" },
+    )
     .order("role")
     .order("student_id", { nullsFirst: true })
     .order("full_name")
     .range((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE - 1);
   if (query.role) list = list.eq("role", query.role);
+  if (courseId) {
+    list = list.eq("member.course_id", courseId).eq("member.status", "active");
+    if (section) list = section === NO_SECTION ? list.is("member.section", null) : list.eq("member.section", section);
+  } else if (inNoCourse) {
+    list = list.eq("role", "student").eq("member.status", "active").is("member", null);
+  }
   if (q) {
     const p = `*${q}*`;
     list = list.or(
       `full_name.ilike.${p},email.ilike.${p},student_id.ilike.${p.toUpperCase()},staff_id.ilike.${p.toUpperCase()}`,
     );
   }
-  const { data: users, count, error } = await list;
+  const [{ data: users, count, error }, { data: courses }, { data: sectionRows }] = await Promise.all([
+    list,
+    supabase
+      .from("courses")
+      .select("id, code, name, academic_year, semester")
+      .order("academic_year", { ascending: false })
+      .order("semester", { ascending: false })
+      .order("code"),
+    supabase.rpc("course_section_counts"),
+  ]);
+  if (error) console.error("[admin.users]", error.message);
+  const sectionsOf = (id: string) =>
+    sortSectionCounts(
+      ((sectionRows ?? []) as { course_id: string; section: string | null; active: number }[]).filter(
+        (s) => s.course_id === id && s.active > 0,
+      ),
+    );
   const total = count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -49,6 +85,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
     const sp = new URLSearchParams();
     if (q) sp.set("q", q);
     if (query.role) sp.set("role", query.role);
+    if (query.course) sp.set("course", query.course);
     sp.set("page", String(page));
     return `/admin/users?${sp}`;
   };
@@ -98,6 +135,32 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <option value="admin">{dict.roles.admin}</option>
             </Select>
           </div>
+          <div className="max-w-full">
+            <label htmlFor="course-filter" className="sr-only">
+              {dict.users.course}
+            </label>
+            <Select id="course-filter" name="course" defaultValue={query.course ?? ""}>
+              <option value="">{dict.users.allCourses}</option>
+              <option value="none">{dict.users.noCourse}</option>
+              {(courses ?? []).map((c) => {
+                const name = `${c.code} (${c.semester}/${c.academic_year})`;
+                const sections = sectionsOf(c.id);
+                const split = sections.some((s) => s.section !== null);
+                return (
+                  <optgroup key={c.id} label={`${name} ${c.name}`}>
+                    <option value={c.id}>{split ? `${name} ${dict.users.wholeCourse}` : name}</option>
+                    {split
+                      ? sections.map((s) => (
+                          <option key={s.section ?? NO_SECTION} value={`${c.id}:${s.section ?? NO_SECTION}`}>
+                            {name} {s.section === null ? dict.sections.none : t(dict.sections.one, { section: s.section })}
+                          </option>
+                        ))
+                      : null}
+                  </optgroup>
+                );
+              })}
+            </Select>
+          </div>
           <button type="submit" className={buttonClass("secondary")}>
             <Search className="size-4" aria-hidden />
             {dict.users.filter}
@@ -112,7 +175,23 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <li key={u.id} className="px-5 py-3">
                 <details className="group">
                   <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1">
-                    <span className="min-w-48 flex-1 font-medium">{u.full_name || "–"}</span>
+                    <span className="min-w-48 flex-1">
+                      <span className="font-medium">{u.full_name || "–"}</span>
+                      {u.role === "student" ? (
+                        <span className="block text-xs text-slate-500" data-testid="user-courses">
+                          {u.enrollments
+                            .filter((e) => e.status === "active" && e.course)
+                            .map(
+                              (e) =>
+                                `${e.course!.code} (${e.course!.semester}/${e.course!.academic_year})${
+                                  e.section ? ` ${t(dict.sections.one, { section: e.section })}` : ""
+                                }`,
+                            )
+                            .sort()
+                            .join(", ") || dict.users.noCourse}
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="w-32 font-mono text-sm text-slate-700">
                       {u.student_id ?? u.staff_id ?? ""}
                     </span>

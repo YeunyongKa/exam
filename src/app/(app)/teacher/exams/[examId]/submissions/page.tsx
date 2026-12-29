@@ -10,6 +10,9 @@ import { isUuid } from "@/lib/actions/helpers";
 import { formatDateTime } from "@/lib/format";
 import { sessionIsRunning } from "@/lib/exam/workspace";
 import { judge0About } from "@/lib/judge0/client";
+import { SectionFilter } from "@/components/section-filter";
+import { loadSectionCounts, loadStudentSections } from "@/lib/load-sections";
+import { inSection, parseSectionParam } from "@/lib/sections";
 import { Card } from "@/components/ui/card";
 import { RegradeExamButtons } from "./regrade-buttons";
 import { CorrectionHistory } from "../questions/correction-history";
@@ -33,10 +36,11 @@ async function judgeStatus(): Promise<{ ok: true; version: string } | { ok: fals
  * Security returns only examinations the teacher manages. The full results
  * dashboard, manual review and Excel export come in Phase 7.
  */
-export default async function SubmissionsPage({ params }: PageProps<"/teacher/exams/[examId]/submissions">) {
+export default async function SubmissionsPage({ params, searchParams }: PageProps<"/teacher/exams/[examId]/submissions">) {
   await requireRole("teacher", "admin");
   const { examId } = await params;
   if (!isUuid(examId)) notFound();
+  const section = parseSectionParam((await searchParams).section);
   const { dict, locale } = await getDictionary();
   const L = dict.judge;
   const supabase = await createClient();
@@ -44,7 +48,7 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
   const { data: exam } = await supabase
     .from("examinations")
     .select(
-      "id, title, status, end_at, examination_questions (id, position, title, max_score, question_type, draw_group_id), examination_question_groups (id, draw_count)",
+      "id, course_id, title, status, end_at, examination_questions (id, position, title, max_score, question_type, draw_group_id), examination_question_groups (id, draw_count)",
     )
     .eq("id", examId)
     .maybeSingle();
@@ -56,17 +60,19 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
   const manualIds = new Set(questions.filter((q) => isManualType(q.question_type)).map((q) => q.id));
   const G = dict.grading;
 
-  const [{ data: sessions }, judge] = await Promise.all([
+  const [{ data: sessions }, judge, sectionCounts, sectionOf] = await Promise.all([
     supabase
       .from("examination_sessions")
       .select(
-        `id, status, deadline_at, extra_seconds, submitted_at, student:profiles (full_name, student_id),
+        `id, student_id, status, deadline_at, extra_seconds, submitted_at, student:profiles (full_name, student_id),
          submissions (id, question_id, status, final_score, manual_score, max_score, passed_count, total_count, is_final),
          examination_session_questions (question_id)`,
       )
       .eq("examination_id", examId)
       .eq("submissions.is_final", true),
     hasCode ? judgeStatus() : Promise.resolve(null),
+    loadSectionCounts(supabase, exam.course_id),
+    loadStudentSections(supabase, exam.course_id),
   ]);
   const waitingByQ = new Map<string, number>();
   for (const s of sessions ?? []) {
@@ -76,7 +82,7 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
       }
     }
   }
-  const rows = [...(sessions ?? [])].sort((a, b) =>
+  const rows = (sessions ?? []).filter((s) => inSection(sectionOf.get(s.student_id), section)).sort((a, b) =>
     (a.student?.student_id ?? "").localeCompare(b.student?.student_id ?? ""),
   );
   const ws = dict.examWorkspace;
@@ -140,6 +146,13 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
         </div>
       </div>
 
+      <SectionFilter
+        sections={sectionCounts}
+        current={section}
+        href={(s) => `/teacher/exams/${examId}/submissions${s === null ? "" : `?section=${encodeURIComponent(s)}`}`}
+        labels={dict.sections}
+      />
+
       <Card className="overflow-x-auto">
         {rows.length === 0 ? (
           <p className="p-5 text-sm text-slate-600">{L.noSessions}</p>
@@ -173,7 +186,14 @@ export default async function SubmissionsPage({ params }: PageProps<"/teacher/ex
                 return (
                   <tr key={s.id} data-testid="submission-row">
                     <td className="px-4 py-2 font-mono">{s.student?.student_id ?? "–"}</td>
-                    <td className="px-4 py-2">{s.student?.full_name ?? "–"}</td>
+                    <td className="px-4 py-2">
+                      {s.student?.full_name ?? "–"}
+                      {sectionOf.get(s.student_id) ? (
+                        <span className="block text-xs text-slate-500">
+                          {t(dict.sections.one, { section: sectionOf.get(s.student_id)! })}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-2 text-slate-600" data-testid="session-status">
                       {s.status === "in_progress" && !sessionIsRunning(s, exam)
                         ? ws.timeUp

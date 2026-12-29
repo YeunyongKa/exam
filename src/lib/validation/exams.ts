@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { zonedInputToIso } from "@/lib/datetime";
+import { normalizeSection } from "@/lib/sections";
 
 const checkbox = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
 const optionalText = (max: number) =>
@@ -32,6 +33,12 @@ export const examSchema = z
       .transform((v) => (v === "" ? null : Number(v)))
       .pipe(z.number().int("invalid_number").min(1, "invalid_duration").max(1440, "invalid_duration").nullable()),
     languages: z.array(z.string().regex(/^[a-z0-9_+-]{1,32}$/)).max(20),
+    /** all = every section; some = only `sections`; absent = the form did not ask. */
+    audience: z.enum(["all", "some"]).optional(),
+    sections: z
+      .array(z.string())
+      .max(100)
+      .transform((list) => [...new Set(list.map(normalizeSection).filter((s): s is string => Boolean(s)))]),
     showScoresToStudents: checkbox,
     showFeedbackToStudents: checkbox,
     requireFullscreen: checkbox,
@@ -47,6 +54,9 @@ export const examSchema = z
     if (new Date(v.endAt) <= new Date(v.startAt)) {
       ctx.addIssue({ code: "custom", path: ["endAt"], message: "end_before_start" });
     }
+    if (v.audience === "some" && v.sections.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["sections"], message: "choose_section" });
+    }
   });
 
 export type ExamInput = z.infer<typeof examSchema>;
@@ -61,6 +71,8 @@ export function examFormValues(formData: FormData) {
     endAt: s("endAt"),
     durationMinutes: s("durationMinutes"),
     languages: formData.getAll("languages").map(String),
+    audience: s("audience") || undefined,
+    sections: formData.getAll("sections").map(String),
     showScoresToStudents: formData.get("showScoresToStudents"),
     showFeedbackToStudents: formData.get("showFeedbackToStudents"),
     requireFullscreen: formData.get("requireFullscreen"),
@@ -83,6 +95,7 @@ export function examColumns(v: ExamInput) {
     start_at: v.startAt,
     end_at: v.endAt,
     duration_minutes: v.durationMinutes,
+    ...(v.audience ? { sections: v.audience === "some" ? v.sections : null } : {}),
     show_scores_to_students: v.showScoresToStudents,
     show_feedback_to_students: v.showFeedbackToStudents,
     require_fullscreen: v.requireFullscreen,

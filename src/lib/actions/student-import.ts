@@ -17,14 +17,15 @@ import {
   type ParsedStudentRow,
   type PasswordMode,
 } from "@/lib/import/students";
-import { isUuid } from "./helpers";
+import { normalizeSection } from "@/lib/sections";
+import { formText, isUuid } from "./helpers";
 
 /**
  * What will happen (preview) or happened (commit) to one row of the file.
  *  new        - a student account is created (and enrolled)
  *  existing   - the account exists: it is enrolled; its password is NOT changed, and its
  *               name only when the teacher ticks "update names" (rename = true)
- *  enrolled   - already actively enrolled: nothing to do
+ *  enrolled   - already actively enrolled: only the section may change
  *  reactivate - enrolment was dropped: it is made active again
  *  exists     - (import without a course) the account exists: nothing to do
  *  error      - see errors; the row is skipped
@@ -40,6 +41,10 @@ export type ImportPreviewRow = {
   existingName?: string;
   /** The existing account's name is (to be) replaced by the file's name. */
   rename?: boolean;
+  /** Section the student is (to be) put in; absent = not changed. */
+  section?: string;
+  /** Section already in the system, when it changes. */
+  sectionFrom?: string;
   email: string | null;
   hasPassword: boolean;
   /** New accounts: where the initial password comes from. */
@@ -64,6 +69,8 @@ export type ImportOptions = {
   mustChangePassword: boolean;
   /** Existing accounts get the name from the file. */
   updateNames: boolean;
+  /** Section for rows without a section column (from the reg file name, editable). */
+  section: string | null;
 };
 
 /** What the file name says, for reg.up.ac.th exports (2569_2_2221321_SEC_1.csv). */
@@ -80,7 +87,7 @@ export type ImportState = {
   error?: string;
   mode?: "preview" | "commit";
   rows?: ImportPreviewRow[];
-  counts?: Partial<Record<ImportRowStatus | "failed" | "renamed", number>>;
+  counts?: Partial<Record<ImportRowStatus | "failed" | "renamed" | "sectioned", number>>;
   /** Passwords set by the system (pattern or random), shown once and never stored. */
   credentials?: ImportCredential[];
   fileInfo?: ImportFileInfo;
@@ -99,6 +106,7 @@ function readOptions(formData: FormData): ImportOptions {
     passwordMode: formData.get("passwordMode") === "pattern" ? "pattern" : "random",
     mustChangePassword: formData.get("mustChangePassword") === "on",
     updateNames: formData.get("updateNames") === "on",
+    section: normalizeSection(formText(formData, "section")) || null,
   };
 }
 
@@ -173,13 +181,13 @@ async function classify(rows: ParsedStudentRow[], courseId: string | null, optio
     for (const p of data ?? []) if (p.email) takenEmails.set(p.email, p.student_id);
   }
 
-  const enrollments = new Map<string, { id: string; status: string }>();
+  const enrollments = new Map<string, { id: string; status: string; section: string | null }>();
   if (courseId) {
     const profileIds = [...profiles.values()].map((p) => p.id);
     for (let i = 0; i < profileIds.length; i += 200) {
       const { data, error } = await db
         .from("course_enrollments")
-        .select("id, student_id, status")
+        .select("id, student_id, status, section")
         .eq("course_id", courseId)
         .in("student_id", profileIds.slice(i, i + 200));
       if (error) throw new Error(error.message);
@@ -200,6 +208,7 @@ async function classify(rows: ParsedStudentRow[], courseId: string | null, optio
       errors: [...r.errors],
     };
     if (out.errors.length > 0) return out;
+    const section = courseId ? (r.section ?? options.section) : null;
 
     const profile = profiles.get(r.studentId);
     if (profile) {
@@ -223,6 +232,10 @@ async function classify(rows: ParsedStudentRow[], courseId: string | null, optio
           : enrollment.status === "active"
             ? "enrolled"
             : "reactivate";
+      if (section && enrollment?.section !== section) {
+        out.section = section;
+        if (enrollment?.section) out.sectionFrom = enrollment.section;
+      }
       return out;
     }
 
@@ -232,16 +245,19 @@ async function classify(rows: ParsedStudentRow[], courseId: string | null, optio
       return out;
     }
     out.status = "new";
+    if (section) out.section = section;
     out.passwordSource = passwordFor(r, options.passwordMode).source;
     return out;
   });
 }
 
-function countRows(rows: { status: ImportRowStatus; rename?: boolean }[]) {
-  const counts: Partial<Record<ImportRowStatus | "renamed", number>> = {};
+function countRows(rows: { status: ImportRowStatus; rename?: boolean; section?: string }[]) {
+  const counts: Partial<Record<ImportRowStatus | "renamed" | "sectioned", number>> = {};
   for (const r of rows) {
     counts[r.status] = (counts[r.status] ?? 0) + 1;
     if (r.rename && r.status !== "error") counts.renamed = (counts.renamed ?? 0) + 1;
+    // Students already in the course whose section is filled in or changed.
+    if (r.section && r.status === "enrolled") counts.sectioned = (counts.sectioned ?? 0) + 1;
   }
   return counts;
 }
@@ -256,6 +272,7 @@ export async function importStudents(_prev: ImportState, formData: FormData): Pr
   if ("error" in ctx) return { error: ctx.error };
   const mode = formData.get("mode") === "commit" ? "commit" : "preview";
   const options = readOptions(formData);
+  if (normalizeSection(formText(formData, "section")) === null) return { error: "invalid_section" };
   const info = fileInfo(formData.get("file"), ctx.course);
 
   const file = await readUploadedSheet(formData.get("file"));
@@ -360,17 +377,30 @@ export async function importStudents(_prev: ImportState, formData: FormData): Pr
   // 2. Enrol (as the signed-in teacher, so RLS checks the course again).
   if (ctx.courseId) {
     const toEnroll = rows.filter(
-      (r) => r.profileId && (r.status === "new" || r.status === "existing" || r.status === "reactivate"),
+      (r) =>
+        r.profileId &&
+        (r.status === "new" ||
+          r.status === "existing" ||
+          r.status === "reactivate" ||
+          (r.status === "enrolled" && r.section)),
+    );
+    const enrollment = (r: (typeof rows)[number]) => ({
+      course_id: ctx.courseId!,
+      student_id: r.profileId!,
+      status: "active" as const,
+      enrolled_by: ctx.userId,
+    });
+    // Rows with and without a section go in separate requests: in a mixed one
+    // the missing sections would be written as NULL over what is stored.
+    const withSection = toEnroll.filter((r) => r.section).map((r) => ({ ...enrollment(r), section: r.section! }));
+    const withoutSection = toEnroll.filter((r) => !r.section).map(enrollment);
+    const batches = [withSection, withoutSection].flatMap((list) =>
+      Array.from({ length: Math.ceil(list.length / 500) }, (_, i) => list.slice(i * 500, (i + 1) * 500)),
     );
     const supabase = await createClient();
-    for (let i = 0; i < toEnroll.length; i += 500) {
+    for (const batch of batches) {
       const { error } = await supabase.from("course_enrollments").upsert(
-        toEnroll.slice(i, i + 500).map((r) => ({
-          course_id: ctx.courseId!,
-          student_id: r.profileId!,
-          status: "active" as const,
-          enrolled_by: ctx.userId,
-        })),
+        batch,
         { onConflict: "course_id,student_id" },
       );
       if (error) {
@@ -400,6 +430,7 @@ export async function importStudents(_prev: ImportState, formData: FormData): Pr
       must_change_password: options.mustChangePassword,
       renamed_student_ids: renamed,
       file_course: info ? `${info.academicYear}/${info.semester} ${info.courseCode} sec ${info.section}` : null,
+      section: ctx.courseId ? options.section : null,
     },
   });
 

@@ -15,6 +15,9 @@ import {
   removeTeacher,
   setEnrollmentStatus,
 } from "@/lib/actions/courses";
+import { loadSectionCounts } from "@/lib/load-sections";
+import { inSection, parseSectionParam, sortSectionCounts } from "@/lib/sections";
+import { SectionFilter } from "@/components/section-filter";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Field, Input } from "@/components/ui/field";
@@ -83,7 +86,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
       </nav>
 
       {tab === "exams" ? <ExamsTab courseId={courseId} /> : null}
-      {tab === "students" ? <StudentsTab courseId={courseId} courseCode={course.code} q={typeof sp.q === "string" ? sp.q : ""} /> : null}
+      {tab === "students" ? <StudentsTab courseId={courseId} courseCode={course.code} q={typeof sp.q === "string" ? sp.q : ""} section={parseSectionParam(sp.section)} /> : null}
       {tab === "scores" ? <ScoresTab courseId={courseId} /> : null}
       {tab === "teachers" ? <TeachersTab courseId={courseId} isAdmin={user.role === "admin"} /> : null}
       {tab === "settings" ? (
@@ -132,7 +135,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
   async function ExamsTab({ courseId }: { courseId: string }) {
     const { data: exams } = await supabase
       .from("examinations")
-      .select("id, title, status, start_at, end_at, examination_questions(count)")
+      .select("id, title, status, start_at, end_at, sections, examination_questions(count)")
       .eq("course_id", courseId)
       .order("start_at", { ascending: false });
     return (
@@ -162,6 +165,9 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                       · {t(dict.exams.questionCount, { n: x.examination_questions[0]?.count ?? 0 })}
                     </p>
                   </div>
+                  {x.sections ? (
+                    <Badge tone="violet">{t(dict.sections.only, { list: x.sections.join(", ") })}</Badge>
+                  ) : null}
                   <Badge tone={EXAM_STATUS_TONE[x.status]}>{dict.dashboard.status[x.status]}</Badge>
                 </Link>
               </li>
@@ -174,12 +180,22 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
     );
   }
 
-  async function StudentsTab({ courseId, courseCode, q }: { courseId: string; courseCode: string; q: string }) {
+  async function StudentsTab({
+    courseId,
+    courseCode,
+    q,
+    section,
+  }: {
+    courseId: string;
+    courseCode: string;
+    q: string;
+    section: string | null;
+  }) {
     const [{ data: rows }, { data: running }, { data: usageRows }] = await Promise.all([
       supabase
         .from("course_enrollments")
         .select(
-          "id, status, created_at, student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name, full_name_en, is_active, must_change_password)",
+          "id, status, section, created_at, student:profiles!course_enrollments_student_id_fkey (id, student_id, full_name, full_name_en, is_active, must_change_password)",
         )
         .eq("course_id", courseId),
       // Who is in an examination of this course right now, to warn before dropping them.
@@ -198,15 +214,29 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
     const all = (rows ?? []).sort((a, b) =>
       (a.student?.student_id ?? "").localeCompare(b.student?.student_id ?? ""),
     );
+    const members = all.filter((r) => inSection(r.section, section));
     const list = needle
-      ? all.filter(
+      ? members.filter(
           (r) =>
             r.student?.student_id?.toLowerCase().includes(needle) ||
             r.student?.full_name.toLowerCase().includes(needle) ||
             r.student?.full_name_en.toLowerCase().includes(needle),
         )
-      : all;
-    const active = all.filter((r) => r.status === "active").length;
+      : members;
+    const active = members.filter((r) => r.status === "active").length;
+    const bySection = new Map<string | null, { section: string | null; active: number; total: number }>();
+    for (const r of all) {
+      const s = bySection.get(r.section) ?? { section: r.section, active: 0, total: 0 };
+      s.total++;
+      if (r.status === "active") s.active++;
+      bySection.set(r.section, s);
+    }
+    const sectionHref = (s: string | null) => {
+      const qs = new URLSearchParams({ tab: "students" });
+      if (q) qs.set("q", q);
+      if (s !== null) qs.set("section", s);
+      return `/teacher/courses/${courseId}?${qs}`;
+    };
 
     return (
       <div className="space-y-6">
@@ -225,9 +255,18 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
           </div>
         </Card>
         <Card>
-          <CardHeader title={`${dict.students.title} · ${t(dict.students.total, { n: all.length, active })}`} />
+          <CardHeader title={`${dict.students.title} · ${t(dict.students.total, { n: members.length, active })}`} />
+          <div className="border-b border-slate-200 px-5 py-3 empty:hidden">
+            <SectionFilter
+              sections={sortSectionCounts([...bySection.values()])}
+              current={section}
+              href={sectionHref}
+              labels={dict.sections}
+            />
+          </div>
           <form className="flex gap-2 border-b border-slate-200 px-5 py-3" role="search">
             <input type="hidden" name="tab" value="students" />
+            {section !== null ? <input type="hidden" name="section" value={section} /> : null}
             <label htmlFor="q" className="sr-only">
               {dict.students.search}
             </label>
@@ -251,7 +290,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
               labels={dict.students.bulk}
               errors={dict.errors}
               cancel={dict.common.cancel}
-              filtered={needle !== ""}
+              filtered={needle !== "" || section !== null}
               courseCode={courseCode}
               canDelete={usageRows !== null}
             />
@@ -263,6 +302,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                       <th className="py-2 pl-5" />
                       <th className="px-5 py-2 font-medium">{dict.students.studentId}</th>
                       <th className="px-5 py-2 font-medium">{dict.students.name}</th>
+                      <th className="px-5 py-2 font-medium">{dict.sections.title}</th>
                       <th className="px-5 py-2 font-medium">{dict.students.status}</th>
                       <th className="px-5 py-2 font-medium">{dict.students.enrolledAt}</th>
                       <th className="px-5 py-2" />
@@ -288,6 +328,9 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                               <Badge tone="slate">{dict.students.initialPassword}</Badge>
                             </span>
                           ) : null}
+                        </td>
+                        <td className="px-5 py-2" data-testid="student-section">
+                          {r.section ?? "–"}
                         </td>
                         <td className="px-5 py-2">
                           <Badge tone={r.status === "active" ? "green" : "slate"}>
@@ -342,26 +385,42 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
   async function ScoresTab({ courseId }: { courseId: string }) {
     const L = dict.scoreExport;
     const query = parseScoreQuery(sp);
-    const data = await loadCourseScores(supabase, courseId, query.examIds);
+    const [data, sectionCounts] = await Promise.all([
+      loadCourseScores(supabase, courseId, query.examIds, query.section),
+      loadSectionCounts(supabase, courseId),
+    ]);
     if (!data) notFound();
     const table = buildScoreTable(data.exams, data.students, query.options);
     const chosen = new Set(data.exams.map((e) => e.id));
     const qs = new URLSearchParams();
     qs.set("chosen", "1");
+    if (query.section !== null) qs.set("section", query.section);
     for (const e of data.exams) qs.append("exam", e.id);
     if (query.options.scaleTo !== null) qs.set("scale", String(query.options.scaleTo));
     if (query.options.omitAbsent) qs.set("absent", "omit");
     const download = (format: "reg" | "xlsx") => `/api/teacher/courses/${courseId}/scores?format=${format}&${qs}`;
+    // Another section keeps the options, but starts from its own examinations.
+    const sectionHref = (s: string | null) => {
+      const p = new URLSearchParams({ tab: "scores" });
+      if (s !== null) p.set("section", s);
+      if (query.options.scaleTo !== null) p.set("scale", String(query.options.scaleTo));
+      if (query.options.omitAbsent) p.set("absent", "omit");
+      return `/teacher/courses/${courseId}?${p}`;
+    };
+    const realSections = sectionCounts.filter((s) => s.section !== null).length;
+    const showSection = table.rows.some((r) => r.section !== null);
     const ready = data.exams.length > 0 && table.rows.length > 0;
 
     return (
       <div className="space-y-6">
+        <SectionFilter sections={sectionCounts} current={query.section} href={sectionHref} labels={dict.sections} />
         <Card>
           <CardHeader title={L.title} />
-          <form className="space-y-4 p-5" data-testid="score-export-form">
+          <form key={query.section ?? ""} className="space-y-4 p-5" data-testid="score-export-form">
             <p className="text-sm text-slate-700">{L.intro}</p>
             <input type="hidden" name="tab" value="scores" />
             <input type="hidden" name="chosen" value="1" />
+            {query.section !== null ? <input type="hidden" name="section" value={query.section} /> : null}
             <fieldset className="space-y-1.5">
               <legend className="mb-1 text-sm font-medium">{L.exams}</legend>
               {data.allExams.length === 0 ? <p className="text-sm text-slate-500">{L.noExams}</p> : null}
@@ -372,6 +431,9 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                     {e.title} <span className="text-slate-500">{t(L.outOf, { max: formatScore(e.maxScore) })}</span>
                   </span>
                   {e.status === "draft" ? <Badge tone="slate">{L.draft}</Badge> : null}
+                  {e.sections ? (
+                    <Badge tone="violet">{t(dict.sections.only, { list: e.sections.join(", ") })}</Badge>
+                  ) : null}
                 </label>
               ))}
             </fieldset>
@@ -421,6 +483,9 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
               ) : null
             }
           />
+          {ready && query.section === null && realSections > 1 ? (
+            <p className="border-b border-slate-200 bg-sky-50 px-5 py-2 text-sm text-sky-900">{L.allSectionsNote}</p>
+          ) : null}
           {data.ungraded > 0 ? (
             <p className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700" role="alert">
               {t(L.ungraded, { n: data.ungraded })}
@@ -439,6 +504,7 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                     <th className="px-4 py-2 font-medium">{L.colNo}</th>
                     <th className="px-4 py-2 font-medium">{L.colStudentId}</th>
                     <th className="px-4 py-2 font-medium">{L.colName}</th>
+                    {showSection ? <th className="px-4 py-2 font-medium">{dict.sections.title}</th> : null}
                     {table.exams.map((e) => (
                       <th key={e.id} className="px-4 py-2 text-right font-medium">
                         {e.title}
@@ -447,7 +513,9 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                     ))}
                     <th className="px-4 py-2 text-right font-medium">
                       {L.colTotal}
-                      <span className="block font-normal text-slate-400">/{formatScore(table.maxTotal)}</span>
+                      {table.maxVaries ? null : (
+                        <span className="block font-normal text-slate-400">/{formatScore(table.maxTotal)}</span>
+                      )}
                     </th>
                     {table.scaleTo !== null ? (
                       <th className="px-4 py-2 text-right font-medium">
@@ -463,12 +531,18 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                       <td className="px-4 py-2 text-slate-500">{r.no}</td>
                       <td className="px-4 py-2 font-mono">{r.studentId}</td>
                       <td className="px-4 py-2">{r.fullName}</td>
+                      {showSection ? <td className="px-4 py-2">{r.section ?? "–"}</td> : null}
                       {r.scores.map((x, i) => (
-                        <td key={table.exams[i].id} className={`px-4 py-2 text-right ${x === null ? "text-red-700" : ""}`}>
-                          {x === null ? L.absentCell : formatScore(x)}
+                        <td key={table.exams[i].id} className={`px-4 py-2 text-right ${x !== null ? "" : r.applies[i] ? "text-red-700" : "text-slate-300"}`}>
+                          {x !== null ? formatScore(x) : r.applies[i] ? L.absentCell : "–"}
                         </td>
                       ))}
-                      <td className="px-4 py-2 text-right font-medium">{formatScore(r.total)}</td>
+                      <td className="px-4 py-2 text-right font-medium">
+                        {formatScore(r.total)}
+                        {table.maxVaries ? (
+                          <span className="font-normal text-slate-400">/{formatScore(r.maxTotal)}</span>
+                        ) : null}
+                      </td>
                       {table.scaleTo !== null ? (
                         <td className="px-4 py-2 text-right font-semibold">{formatScore(r.score)}</td>
                       ) : null}
@@ -476,7 +550,10 @@ export default async function CoursePage({ params, searchParams }: PageProps<"/t
                   ))}
                 </tbody>
               </table>
-              <p className="px-5 py-3 text-xs text-slate-500">{L.absentNote}</p>
+              <p className="px-5 py-3 text-xs text-slate-500">
+                {L.absentNote}
+                {data.exams.some((e) => e.sections) ? ` ${L.otherSectionNote}` : ""}
+              </p>
             </div>
           ) : data.exams.length > 0 ? (
             <p className="px-5 py-6 text-sm text-slate-500">{L.noStudents}</p>

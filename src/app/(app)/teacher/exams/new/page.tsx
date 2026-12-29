@@ -7,6 +7,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import { APP_TIME_ZONE, tomorrowDateInput } from "@/lib/datetime";
 import { isUuid } from "@/lib/actions/helpers";
 import { Card, CardHeader } from "@/components/ui/card";
+import { loadSectionCounts } from "@/lib/load-sections";
 import { ExamForm } from "../exam-form";
 
 export default async function NewExamPage({ searchParams }: PageProps<"/teacher/exams/new">) {
@@ -15,9 +16,10 @@ export default async function NewExamPage({ searchParams }: PageProps<"/teacher/
   if (!isUuid(courseId)) notFound();
   const { dict } = await getDictionary();
   const supabase = await createClient();
-  const [{ data: course }, { data: languages }] = await Promise.all([
+  const [{ data: course }, { data: languages }, courseSections] = await Promise.all([
     supabase.from("courses").select("id, code, name").eq("id", courseId).maybeSingle(),
     supabase.from("programming_languages").select("key, name").eq("is_enabled", true).order("sort_order"),
+    loadSectionCounts(supabase, courseId),
   ]);
   if (!course) notFound();
 
@@ -37,6 +39,7 @@ export default async function NewExamPage({ searchParams }: PageProps<"/teacher/
             courseId={course.id}
             defaults={{ startAt: `${tomorrow}T09:00`, endAt: `${tomorrow}T12:00` }}
             languages={languages ?? []}
+            courseSections={courseSections}
             timeZone={APP_TIME_ZONE}
             labels={dict.exams}
             errors={dict.errors}

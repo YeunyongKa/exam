@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
-import { RotateCcw, Trash2, UserMinus, UserX } from "lucide-react";
+import { RotateCcw, Trash2, UserMinus, Users, UserX } from "lucide-react";
 import { bulkUpdateEnrollments, deleteCourseStudents } from "@/lib/actions/courses";
 import type { FormState } from "@/lib/actions/helpers";
 import { t, type Dictionary } from "@/lib/i18n/dictionaries";
@@ -19,7 +19,7 @@ type Row = {
   /** Has exam sessions in this course. */
   hasWork: boolean;
 };
-type Op = "drop" | "reactivate" | "remove" | "delete";
+type Op = "drop" | "reactivate" | "remove" | "delete" | "section";
 type Asked = Exclude<Op, "reactivate">;
 type Selection = {
   courseId: string;
@@ -94,6 +94,7 @@ export function BulkBar({
   const [asking, setAsking] = useState<Asked | null>(null);
   const [includeWork, setIncludeWork] = useState(false);
   const [typed, setTyped] = useState("");
+  const [section, setSection] = useState("");
   const [state, setState] = useState<FormState>({});
   const [pending, startTransition] = useTransition();
 
@@ -103,6 +104,7 @@ export function BulkBar({
     reactivate: selected.filter((r) => !r.active),
     remove: selected,
     delete: selected,
+    section: selected,
   };
   const ask = asking && targets[asking].length > 0 ? asking : null;
   const n = ask ? targets[ask].length : 0;
@@ -119,6 +121,7 @@ export function BulkBar({
       fd.set("confirmCode", typed);
       if (includeWork) fd.set("includeWork", "on");
     }
+    if (op === "section") fd.set("section", section);
     for (const r of targets[op]) fd.append("enrollmentId", r.id);
     startTransition(async () => {
       const result = await (op === "delete" ? deleteCourseStudents : bulkUpdateEnrollments)({}, fd);
@@ -133,6 +136,7 @@ export function BulkBar({
     setState({});
     setIncludeWork(false);
     setTyped("");
+    setSection("");
     setAsking(op);
   };
 
@@ -141,6 +145,7 @@ export function BulkBar({
     reactivate: labels.doneReactivate,
     remove: labels.doneRemove,
     delete: labels.doneDelete,
+    section: labels.doneSection,
   };
   const kept = Number(state.info?.kept ?? 0);
   if (rows.length === 0 && !state.ok && !state.error) return null;
@@ -191,6 +196,16 @@ export function BulkBar({
                 </Button>
               ) : null}
               <Button
+                variant="secondary"
+                className="!py-1.5"
+                disabled={pending}
+                onClick={() => open("section")}
+                data-testid="bulk-section"
+              >
+                <Users className="size-4" aria-hidden />
+                {labels.section}
+              </Button>
+              <Button
                 variant="ghost"
                 className="!py-1.5 !text-red-700"
                 disabled={pending}
@@ -217,7 +232,35 @@ export function BulkBar({
         </div>
       ) : null}
 
-      {ask === "delete" ? (
+      {ask === "section" ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          data-testid="bulk-section-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run("section");
+          }}
+        >
+          <Field label={t(labels.sectionFor, { n })} htmlFor="bulk-section-value" hint={labels.sectionHint}>
+            <Input
+              id="bulk-section-value"
+              value={section}
+              onChange={(e) => setSection(e.currentTarget.value)}
+              maxLength={16}
+              autoComplete="off"
+              className="max-w-xs"
+            />
+          </Field>
+          <div className="flex gap-2 pb-5">
+            <Button type="submit" className="!py-1.5" disabled={pending} data-testid="bulk-yes">
+              {section.trim() ? labels.yesSection : labels.clearSection}
+            </Button>
+            <Button variant="secondary" className="!py-1.5" disabled={pending} onClick={() => setAsking(null)}>
+              {cancel}
+            </Button>
+          </div>
+        </form>
+      ) : ask === "delete" ? (
         <div data-testid="bulk-confirm">
           <Alert tone="warning">
             <p className="font-semibold">{t(labels.confirmDelete, { n: deletable })}</p>
