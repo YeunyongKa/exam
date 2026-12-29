@@ -10,9 +10,18 @@ import { fenceCode } from "@/lib/markdown/code-blocks";
  * Program code written as plain lines (e.g. imported from Moodle) is shown
  * as a code block with its indentation (see fenceCode).
  */
-export function Markdown({ children, className = "" }: { children: string; className?: string }) {
+export function Markdown({
+  children,
+  className = "",
+  fontSize,
+}: {
+  children: string;
+  className?: string;
+  /** Text size in px; headings and code scale with it. Default: 14. */
+  fontSize?: number;
+}) {
   return (
-    <div className={`markdown ${className}`}>
+    <div className={`markdown ${className}`} style={fontSize ? { fontSize } : undefined}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml

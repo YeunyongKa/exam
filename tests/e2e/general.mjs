@@ -147,6 +147,17 @@ try {
     return img && img.complete && img.naturalWidth > 0;
   }, null, { timeout: 10000 });
   check('student sees the question picture', true);
+
+  // The question and the answers each have their own text size; both are kept.
+  const sizeOf = (sel) => page.locator(sel).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const answerBefore = await sizeOf('[data-testid=tf-false] span');
+  check('question text starts at 14', (await sizeOf('.markdown')) === 14);
+  for (let i = 0; i < 3; i++) await page.click('[data-testid=question-font] button:last-of-type');
+  check('question text grows', (await sizeOf('.markdown p')) === 18, String(await sizeOf('.markdown p')));
+  check('answer text keeps its own size', (await sizeOf('[data-testid=tf-false] span')) === answerBefore);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('[data-testid=question-font] span.tabular-nums')?.textContent === '18', null, { timeout: 10000 });
+  check('question text size is kept after a reload', (await sizeOf('.markdown p')) === 18);
   await page.click('[data-testid=tf-false]');
   await waitSaved();
   await page.screenshot({ path: join(shots, 'general-student-tf.png') });
