@@ -324,12 +324,16 @@ function Workspace(props: InnerProps) {
   // --- Editor preferences, kept in this browser only ---
   const [theme, setTheme] = useState<EditorTheme>("light");
   const [fontSize, setFontSize] = useState(15);
+  const [questionFontSize, setQuestionFontSize] = useState(14);
+  // Sample input/output is a little smaller than the question text.
+  const exampleStyle = { fontSize: questionFontSize - 2 };
   useEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
       /* eslint-disable react-hooks/set-state-in-effect -- restoring browser-only preferences after hydration */
       if (p.theme === "dark" || p.theme === "light") setTheme(p.theme);
       if (FONT_SIZES.includes(p.fontSize)) setFontSize(p.fontSize);
+      if (FONT_SIZES.includes(p.questionFontSize)) setQuestionFontSize(p.questionFontSize);
       /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
       // ignore broken preferences
@@ -337,11 +341,11 @@ function Workspace(props: InnerProps) {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, fontSize }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ theme, fontSize, questionFontSize }));
     } catch {
       // storage may be disabled
     }
-  }, [theme, fontSize]);
+  }, [theme, fontSize, questionFontSize]);
 
   // --- Server-authoritative countdown ---
   const serverNowMs = useMemo(() => new Date(props.serverNow).getTime(), [props.serverNow]);
@@ -980,8 +984,21 @@ function Workspace(props: InnerProps) {
           className="min-h-0 shrink-0 overflow-y-auto border-b border-slate-200 bg-white p-5 lg:w-[38%] lg:border-r lg:border-b-0"
           aria-labelledby="question-title"
         >
-          <p className="text-xs font-medium tracking-wide text-slate-500 uppercase">{t(L.question, { n: index + 1 })}</p>
-          <h2 id="question-title" className="mt-1 text-lg font-semibold" data-testid="question-title">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium tracking-wide text-slate-500 uppercase">{t(L.question, { n: index + 1 })}</p>
+            <FontSizeControl
+              value={questionFontSize}
+              onChange={setQuestionFontSize}
+              label={L.questionFontSize}
+              testId="question-font"
+            />
+          </div>
+          <h2
+            id="question-title"
+            className="mt-1 font-semibold"
+            style={{ fontSize: Math.max(18, questionFontSize) }}
+            data-testid="question-title"
+          >
             {question.title}
           </h2>
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
@@ -1004,7 +1021,9 @@ function Workspace(props: InnerProps) {
             )}
           </div>
           {question.description ? (
-            <Markdown className="mt-4 text-slate-800">{question.description}</Markdown>
+            <Markdown className="mt-4 text-slate-800" fontSize={questionFontSize}>
+              {question.description}
+            </Markdown>
           ) : null}
 
           {question.content ? null : (
@@ -1022,11 +1041,11 @@ function Workspace(props: InnerProps) {
                   <div className="grid gap-px bg-slate-200 sm:grid-cols-2">
                     <div className="bg-white p-2">
                       <p className="text-xs text-slate-500">{L.input}</p>
-                      <pre className="mt-1 overflow-x-auto font-mono text-xs whitespace-pre">{ex.input || " "}</pre>
+                      <pre className="mt-1 overflow-x-auto font-mono leading-normal whitespace-pre" style={exampleStyle}>{ex.input || " "}</pre>
                     </div>
                     <div className="bg-white p-2">
                       <p className="text-xs text-slate-500">{L.output}</p>
-                      <pre className="mt-1 overflow-x-auto font-mono text-xs whitespace-pre">{ex.output}</pre>
+                      <pre className="mt-1 overflow-x-auto font-mono leading-normal whitespace-pre" style={exampleStyle}>{ex.output}</pre>
                     </div>
                   </div>
                 </div>
@@ -1081,31 +1100,7 @@ function Workspace(props: InnerProps) {
               ) : null
             }
             fontControls={
-              <div className="flex items-center rounded-md border border-slate-300" role="group" aria-label={L.fontSize}>
-                <button
-                  type="button"
-                  className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
-                  onClick={() => setFontSize((f) => FONT_SIZES[Math.max(0, FONT_SIZES.indexOf(f) - 1)])}
-                  disabled={fontSize === FONT_SIZES[0]}
-                  title={L.fontSize}
-                >
-                  <Minus className="size-3.5" aria-hidden />
-                  <span className="sr-only">−</span>
-                </button>
-                <span className="w-7 text-center text-xs tabular-nums">{fontSize}</span>
-                <button
-                  type="button"
-                  className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
-                  onClick={() =>
-                    setFontSize((f) => FONT_SIZES[Math.min(FONT_SIZES.length - 1, FONT_SIZES.indexOf(f) + 1)])
-                  }
-                  disabled={fontSize === FONT_SIZES[FONT_SIZES.length - 1]}
-                  title={L.fontSize}
-                >
-                  <Plus className="size-3.5" aria-hidden />
-                  <span className="sr-only">+</span>
-                </button>
-              </div>
+              <FontSizeControl value={fontSize} onChange={setFontSize} label={L.answerFontSize} testId="answer-font" />
             }
           />
         ) : (
@@ -1129,31 +1124,7 @@ function Workspace(props: InnerProps) {
               </select>
             </label>
 
-            <div className="flex items-center rounded-md border border-slate-300" role="group" aria-label={L.fontSize}>
-              <button
-                type="button"
-                className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
-                onClick={() => setFontSize((f) => FONT_SIZES[Math.max(0, FONT_SIZES.indexOf(f) - 1)])}
-                disabled={fontSize === FONT_SIZES[0]}
-                title={L.fontSize}
-              >
-                <Minus className="size-3.5" aria-hidden />
-                <span className="sr-only">−</span>
-              </button>
-              <span className="w-7 text-center text-xs tabular-nums">{fontSize}</span>
-              <button
-                type="button"
-                className="px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300"
-                onClick={() =>
-                  setFontSize((f) => FONT_SIZES[Math.min(FONT_SIZES.length - 1, FONT_SIZES.indexOf(f) + 1)])
-                }
-                disabled={fontSize === FONT_SIZES[FONT_SIZES.length - 1]}
-                title={L.fontSize}
-              >
-                <Plus className="size-3.5" aria-hidden />
-                <span className="sr-only">+</span>
-              </button>
-            </div>
+            <FontSizeControl value={fontSize} onChange={setFontSize} label={L.answerFontSize} testId="answer-font" />
 
             <button
               type="button"
@@ -1566,6 +1537,41 @@ function LogicSection({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/** − 16 + buttons that step through FONT_SIZES. */
+function FontSizeControl({
+  value,
+  onChange,
+  label,
+  testId,
+}: {
+  value: number;
+  onChange: (size: number) => void;
+  label: string;
+  testId: string;
+}) {
+  const i = FONT_SIZES.indexOf(value);
+  const btn = "px-2 py-1 text-slate-700 hover:bg-slate-100 disabled:text-slate-300";
+  return (
+    <div className="flex shrink-0 items-center rounded-md border border-slate-300" role="group" aria-label={label} data-testid={testId}>
+      <button type="button" className={btn} onClick={() => onChange(FONT_SIZES[i - 1])} disabled={i <= 0} title={label}>
+        <Minus className="size-3.5" aria-hidden />
+        <span className="sr-only">−</span>
+      </button>
+      <span className="w-7 text-center text-xs tabular-nums">{value}</span>
+      <button
+        type="button"
+        className={btn}
+        onClick={() => onChange(FONT_SIZES[i + 1])}
+        disabled={i >= FONT_SIZES.length - 1}
+        title={label}
+      >
+        <Plus className="size-3.5" aria-hidden />
+        <span className="sr-only">+</span>
+      </button>
+    </div>
   );
 }
 

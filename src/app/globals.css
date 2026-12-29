@@ -25,7 +25,8 @@ body {
   @apply outline-2 outline-offset-2 outline-brand-600;
 }
 
-/* Teacher-written Markdown (question descriptions, instructions). */
+/* Teacher-written Markdown (question descriptions, instructions).
+   Sizes inside are in em so everything follows the size the student picks. */
 .markdown {
   @apply text-sm leading-relaxed break-words;
 }
@@ -33,10 +34,10 @@ body {
   @apply mt-3;
 }
 .markdown h1 {
-  @apply text-lg font-semibold;
+  @apply text-[1.286em] leading-[1.556] font-semibold;
 }
 .markdown h2 {
-  @apply text-base font-semibold;
+  @apply text-[1.143em] leading-normal font-semibold;
 }
 .markdown h3,
 .markdown h4 {
@@ -61,7 +62,7 @@ body {
   @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.85em];
 }
 .markdown pre {
-  @apply overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-normal;
+  @apply overflow-x-auto rounded-md border border-slate-200 bg-slate-50 p-3 leading-normal;
 }
 .markdown pre code {
   @apply bg-transparent p-0;
