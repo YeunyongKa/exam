@@ -220,3 +220,14 @@ describe("GIFT: program code in the question", () => {
     expect(one("::T::กำหนดให้ x \\= 5 ผลคูณ x กับ 2 คือ? {=10 ~7}").description).toBe("กำหนดให้ x = 5 ผลคูณ x กับ 2 คือ?");
   });
 });
+
+describe("GIFT: <pre> code followed by text", () => {
+  it("the text after </pre> starts on its own line, outside the code block", () => {
+    const q = one(
+      "::IN::[html]<p>ผู้ใช้พิมพ์ 5 และ 3.5 ผลลัพธ์คือข้อใด</p><pre>x \\= float(input())\ny \\= float(input())\nprint(x * y)</pre>ข้อมูลที่ผู้ใช้พิมพ์ (input)\\:<br>5<br>3.5{=17.5 ~8.5}",
+    );
+    expect(q.description).toBe(
+      "ผู้ใช้พิมพ์ 5 และ 3.5 ผลลัพธ์คือข้อใด\n\n```\nx = float(input())\ny = float(input())\nprint(x * y)\n```\nข้อมูลที่ผู้ใช้พิมพ์ (input):  \n5  \n3.5",
+    );
+  });
+});

@@ -52,3 +52,21 @@ describe("fenceCode: code in questions is shown as code", () => {
     expect(fenceCode(once)).toBe(once);
   });
 });
+
+describe("fenceCode: code glued to the text after it", () => {
+  it("splits print(...) from the Thai text that follows the code", () => {
+    const stored =
+      "ผู้ใช้พิมพ์ 5 และ 3.5 ตามลำดับ ผลลัพธ์ของโปรแกรมคือข้อใด  \nx = float(input())  \ny = float(input())  \nprint(x * y)ข้อมูลที่ผู้ใช้พิมพ์ (input):  \n5  \n3.5";
+    expect(fenceCode(stored)).toBe(
+      "ผู้ใช้พิมพ์ 5 และ 3.5 ตามลำดับ ผลลัพธ์ของโปรแกรมคือข้อใด\n```\nx = float(input())\ny = float(input())\nprint(x * y)\n```\nข้อมูลที่ผู้ใช้พิมพ์ (input):  \n5  \n3.5",
+    );
+  });
+
+  it("keeps Thai inside strings, and leaves text that does not follow code", () => {
+    const s = "โค้ด\na = 1\nprint(\"ผลรวม\", a)";
+    expect(fenceCode(s)).toBe("โค้ด\n```\na = 1\nprint(\"ผลรวม\", a)\n```");
+    expect(fenceCode("len(s)คือความยาวของสตริง")).toBe("len(s)คือความยาวของสตริง");
+    const inFence = "```\na = 1\nprint(a)ข้อความ\n```";
+    expect(fenceCode(inFence)).toBe(inFence);
+  });
+});

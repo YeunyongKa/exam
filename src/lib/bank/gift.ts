@@ -121,7 +121,9 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 export function htmlToText(html: string): string {
   return html
     .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\s*\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
+    // Block elements end a line; a <pre> or list also starts on its own line.
+    .replace(/<\s*\/\s*(p|div|li|h[1-6]|tr|pre|blockquote|ul|ol|table)\s*>/gi, "\n")
+    .replace(/<\s*(pre|blockquote|ul|ol|table)\b[^>]*>/gi, "\n")
     .replace(/<\s*li[^>]*>/gi, "• ")
     .replace(/<[^>]*>/g, "")
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e: string) => {

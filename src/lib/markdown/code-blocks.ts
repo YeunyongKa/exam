@@ -55,6 +55,61 @@ function classify(line: string): Kind {
   return "text";
 }
 
+/** Where Thai text starts outside quotes and comments, or -1. */
+function thaiStart(line: string): number {
+  let quote = "";
+  for (let k = 0; k < line.length; k++) {
+    const ch = line[k];
+    if (quote) {
+      if (ch === "\\") k++;
+      else if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if (ch === "#" || (ch === "/" && line[k + 1] === "/")) return -1;
+    else if (THAI.test(ch)) return k;
+  }
+  return -1;
+}
+
+/**
+ * Splits a code line glued to the text after it, e.g. "print(x * y)ข้อมูลที่ผู้ใช้พิมพ์"
+ * (Moodle HTML where the code ended without a line break). Only right after
+ * other code lines, and only when the part before the Thai text is clearly code.
+ */
+function splitGlued(lines: string[]): string[] {
+  const out: string[] = [];
+  let prev: Kind = "blank";
+  let fence: string | null = null; // inside an existing code block: copy as is
+  for (const line of lines) {
+    const f = FENCE.exec(line);
+    if (fence) {
+      out.push(line);
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]) fence = null;
+      continue;
+    }
+    if (f) {
+      out.push(line);
+      fence = f[1];
+      prev = "text";
+      continue;
+    }
+    const kind = classify(line);
+    if (kind === "text" && (prev === "strong" || prev === "indent" || prev === "weak")) {
+      const k = thaiStart(line);
+      const head = k > 0 ? line.slice(0, k).replace(/\s+$/, "") : "";
+      if (head.trim() && classify(head) === "strong") {
+        out.push(head, line.slice(k).replace(/^\s+/, ""));
+        prev = "text";
+        continue;
+      }
+    }
+    out.push(line);
+    if (kind !== "blank") prev = kind;
+  }
+  return out;
+}
+
 /** Removes the indentation every line of the block shares. */
 function dedent(lines: string[]): string[] {
   const widths = lines.filter((l) => l.trim() !== "").map((l) => /^ */.exec(l)![0].length);
@@ -68,7 +123,7 @@ function dedent(lines: string[]): string[] {
  */
 export function fenceCode(markdown: string): string {
   if (!markdown) return markdown;
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const lines = splitGlued(markdown.replace(/\r\n?/g, "\n").split("\n"));
   const out: string[] = [];
   let i = 0;
   while (i < lines.length) {
