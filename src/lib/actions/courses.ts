@@ -231,3 +231,83 @@ export async function removeEnrollment(_prev: FormState, formData: FormData): Pr
   revalidatePath(`/teacher/courses/${data[0].course_id}`);
   return { ok: true, nonce: Date.now() };
 }
+
+/** Most enrolments one bulk action accepts, and how many go in one request (keeps URLs and statements short). */
+const MAX_BULK_ENROLLMENTS = 2000;
+const BULK_CHUNK = 100;
+
+/**
+ * Drops, re-enrols or removes many students of one course at once. Only the
+ * enrolment changes: accounts, exam sessions and scores are never touched.
+ * RLS limits the rows to courses the caller teaches; the course filter keeps
+ * a request to the one course the teacher is looking at.
+ */
+export async function bulkUpdateEnrollments(_prev: FormState, formData: FormData): Promise<FormState> {
+  const g = await staffGuard();
+  if ("error" in g) return { error: g.error };
+  const courseId = formData.get("courseId");
+  const op = formData.get("op");
+  if (!isUuid(courseId) || (op !== "drop" && op !== "reactivate" && op !== "remove")) return { error: "forbidden" };
+  const ids = [...new Set(formData.getAll("enrollmentId").filter(isUuid))];
+  if (ids.length === 0) return { error: "no_students_selected" };
+  if (ids.length > MAX_BULK_ENROLLMENTS) return { error: "too_many_students" };
+
+  const supabase = await createClient();
+  let changed = 0;
+  let failed: FormState | null = null;
+  for (let i = 0; i < ids.length && !failed; i += BULK_CHUNK) {
+    const chunk = ids.slice(i, i + BULK_CHUNK);
+    const table = supabase.from("course_enrollments");
+    const status = op === "drop" ? ("dropped" as const) : ("active" as const);
+    const { data, error } = await (op === "remove"
+      ? table.delete().eq("course_id", courseId).in("id", chunk).select("id")
+      : table.update({ status }).eq("course_id", courseId).neq("status", status).in("id", chunk).select("id"));
+    if (error) failed = dbErrorState(error, `enroll.bulk.${op}`);
+    else changed += data?.length ?? 0;
+  }
+
+  // Also after a failure: earlier chunks may already have gone through.
+  if (changed > 0) revalidatePath(`/teacher/courses/${courseId}`);
+  if (failed) return failed;
+  return { ok: true, nonce: Date.now(), info: { changed, op } };
+}
+
+/**
+ * Deletes the accounts of many students of a course, with their exam work.
+ * The database function decides per student: accounts used in another course,
+ * and (unless includeWork) accounts with exam work here, are kept and only
+ * leave this course. It also checks the typed course code.
+ */
+export async function deleteCourseStudents(_prev: FormState, formData: FormData): Promise<FormState> {
+  const g = await staffGuard();
+  if ("error" in g) return { error: g.error };
+  const courseId = formData.get("courseId");
+  if (!isUuid(courseId)) return { error: "forbidden" };
+  const ids = [...new Set(formData.getAll("enrollmentId").filter(isUuid))];
+  if (ids.length === 0) return { error: "no_students_selected" };
+  if (ids.length > MAX_BULK_ENROLLMENTS) return { error: "too_many_students" };
+
+  const supabase = await createClient();
+  let deleted = 0;
+  let kept = 0;
+  let failed: FormState | null = null;
+  for (let i = 0; i < ids.length && !failed; i += BULK_CHUNK) {
+    const { data, error } = await supabase
+      .rpc("delete_course_students", {
+        p_course_id: courseId,
+        p_enrollment_ids: ids.slice(i, i + BULK_CHUNK),
+        p_confirm_code: formText(formData, "confirmCode"),
+        p_include_work: formData.get("includeWork") === "on",
+      })
+      .single();
+    if (error) failed = dbErrorState(error, "enroll.deleteAccounts");
+    else {
+      deleted += data.deleted;
+      kept += data.kept;
+    }
+  }
+
+  if (deleted + kept > 0) revalidatePath(`/teacher/courses/${courseId}`);
+  if (failed) return failed;
+  return { ok: true, nonce: Date.now(), info: { op: "delete", changed: deleted, kept } };
+}

@@ -714,6 +714,16 @@ isOneToOne: false
 "draw_bank_items_to_exam":
 { Args: { "p_category_ids": (string)[],"p_count": number,"p_difficulty"?: string,"p_examination_id": string,"p_tag"?: string,"p_types"?: (Database["public"]['Enums']["question_type"])[] }; Returns: number
                            },
+"course_student_usage":
+{ Args: { "p_course_id": string }; Returns: {
+              "elsewhere": boolean,"enrollment_id": string,"has_work": boolean,"in_exam": boolean
+            }[]
+                           },
+"delete_course_students":
+{ Args: { "p_confirm_code": string,"p_course_id": string,"p_enrollment_ids": (string)[],"p_include_work"?: boolean }; Returns: {
+              "deleted": number,"kept": number
+            }[]
+                           },
 "delete_archived_examination":
 { Args: { "p_confirm_title": string,"p_examination_id": string }; Returns: string
                            },
